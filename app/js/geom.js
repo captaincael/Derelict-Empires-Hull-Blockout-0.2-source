@@ -1,0 +1,1590 @@
+// Hull Blockout core (no DOM, runs in the page and in node tests): the project model, the lofted hull and its parts,
+// the hardpoint placement solver, socket cutting, and the glTF (GLB) export.
+//
+// Game space is Unreal's, like the Ship Designer: X forward, Y right (starboard), Z up, cm, rotators in degrees.
+// Faces are polygons of [x, y, z] points whose Newell normal (the usual right-hand formula on the coordinates)
+// points out of the solid. three.js and glTF are right-handed, Y up: game (X, Y, Z) -> three (X, Z, Y), which is a
+// mirror, so every triangle's winding is reversed on the way out (toThreeTris, GLB).
+(function (root) {
+  "use strict";
+  const FORMAT = "de-hull-blockout";
+  const VERSION = 2;
+  const SIZES = ["Small_Weapon", "Medium_Weapon", "Large_Weapon", "Huge_Weapon"];
+  const SIZE_SHORT = { Small_Weapon: "S", Medium_Weapon: "M", Large_Weapon: "L", Huge_Weapon: "H" };
+  const TYPES = ["Ballistic_Hardpoint", "Missile_Hardpoint", "Energy_Hardpoint", "Hybrid_Hardpoint", "Composite_Hardpoint"];
+  // Arc directions: centre yaw (about Z, 0 forward, +90 starboard) and pitch (elevation). A dorsal turret's arc is
+  // "yaw 0, pitch 45, 270 x 90": it sweeps 270 degrees round and 0-90 degrees up, blind astern.
+  const DIRECTIONS = {
+    Forward: [0, 0], Aft: [180, 0], Port: [-90, 0], Starboard: [90, 0], Dorsal: [0, 45], Ventral: [0, -45],
+  };
+
+  // ---------------------------------------------------------------- vectors
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = (a) => Math.hypot(a[0], a[1], a[2]);
+  const norm = (a) => { const l = len(a); return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; };
+  const mirrorY = (a) => [a[0], -a[1], a[2]];
+  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const num = (v, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const tidy = (v, dp = 3) => { const r = Math.round(v * 10 ** dp) / 10 ** dp; return Object.is(r, -0) ? 0 : r; };
+  const dirFromYawPitch = (yaw, pitch) => { const y = yaw * D2R, p = pitch * D2R; return [Math.cos(p) * Math.cos(y), Math.cos(p) * Math.sin(y), Math.sin(p)]; };
+
+  // Newell normal (unnormalized: its length is twice the polygon's area).
+  function newell(pts) {
+    let x = 0, y = 0, z = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    return [x, y, z];
+  }
+  const centroid = (pts) => mul(pts.reduce((s, p) => add(s, p), [0, 0, 0]), 1 / pts.length);
+  // Drop consecutive points closer than eps (and a closing duplicate).
+  function dedupe(pts, eps = 1e-4) {
+    const out = [];
+    for (const p of pts) if (!out.length || len(sub(p, out[out.length - 1])) > eps) out.push(p);
+    while (out.length > 1 && len(sub(out[0], out[out.length - 1])) <= eps) out.pop();
+    return out;
+  }
+
+  // ---------------------------------------------------------------- rotators (Unreal's, as the Ship Designer)
+  const Axes = {
+    toThree: (v) => [v[0], v[2], v[1]],
+    // Unreal's FRotationMatrix: columns are the rotated X (forward), Y (right) and Z (up) axes, row-major 3x3.
+    rotatorToMatrix(r) {
+      const P = num(r.Pitch) * D2R, Y = num(r.Yaw) * D2R, R = num(r.Roll) * D2R;
+      const sp = Math.sin(P), cp = Math.cos(P), sy = Math.sin(Y), cy = Math.cos(Y), sr = Math.sin(R), cr = Math.cos(R);
+      const X = [cp * cy, cp * sy, sp];
+      const Yax = [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp];
+      const Z = [-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp];
+      return [[X[0], Yax[0], Z[0]], [X[1], Yax[1], Z[1]], [X[2], Yax[2], Z[2]]];
+    },
+    // Unreal's FMatrix::Rotator, from the X, Y and Z axes.
+    axesToRotator(X, Yax, Z) {
+      const pitch = Math.atan2(X[2], Math.hypot(X[0], X[1])) * R2D, yaw = Math.atan2(X[1], X[0]) * R2D;
+      const sy = Axes.rotatorToMatrix({ Pitch: pitch, Yaw: yaw, Roll: 0 });
+      const SY = [sy[0][1], sy[1][1], sy[2][1]];
+      const roll = Math.atan2(dot(Z, SY), dot(Yax, SY)) * R2D;
+      return { Pitch: pitch, Yaw: yaw, Roll: roll };
+    },
+    // A rotation (rows/cols in game axes) in three space: swap rows and columns 1 and 2.
+    swap(m) { const p = [0, 2, 1]; return p.map((i) => p.map((j) => m[i][j])); },
+  };
+  // Quaternion [x, y, z, w] of a proper rotation matrix (row-major 3x3).
+  function quatFromMatrix(m) {
+    const t = m[0][0] + m[1][1] + m[2][2];
+    let x, y, z, w;
+    if (t > 0) { const s = 0.5 / Math.sqrt(t + 1); w = 0.25 / s; x = (m[2][1] - m[1][2]) * s; y = (m[0][2] - m[2][0]) * s; z = (m[1][0] - m[0][1]) * s; }
+    else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) { const s = 2 * Math.sqrt(1 + m[0][0] - m[1][1] - m[2][2]); w = (m[2][1] - m[1][2]) / s; x = 0.25 * s; y = (m[0][1] + m[1][0]) / s; z = (m[0][2] + m[2][0]) / s; }
+    else if (m[1][1] > m[2][2]) { const s = 2 * Math.sqrt(1 + m[1][1] - m[0][0] - m[2][2]); w = (m[0][2] - m[2][0]) / s; x = (m[0][1] + m[1][0]) / s; y = 0.25 * s; z = (m[1][2] + m[2][1]) / s; }
+    else { const s = 2 * Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]); w = (m[1][0] - m[0][1]) / s; x = (m[0][2] + m[2][0]) / s; y = (m[1][2] + m[2][1]) / s; z = 0.25 * s; }
+    const l = Math.hypot(x, y, z, w);
+    return [x / l, y / l, z / l, w / l];
+  }
+  const matApply = (m, v) => [m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]];
+
+  // ---------------------------------------------------------------- 2D triangulation (ear clipping, with holes)
+  const area2 = (pts) => { let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  function inTri(p, a, b, c) {
+    const d1 = orient(a, b, p), d2 = orient(b, c, p), d3 = orient(c, a, p);
+    return d1 >= -1e-9 && d2 >= -1e-9 && d3 >= -1e-9;
+  }
+  function pointInPoly(p, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  // Do segments ab and cd cross (touching at shared endpoints doesn't count)?
+  function segCross(a, b, c, d) {
+    const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9;
+    if (same(a, c) || same(a, d) || same(b, c) || same(b, d)) return false;
+    const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+    return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
+  }
+  // outer: [[x, y]...], holes: [[[x, y]...]...]. Returns index triples into outer.concat(...holes), counter-clockwise.
+  function triangulate(outer, holes = []) {
+    const P = outer.slice();
+    let ring = outer.map((_, i) => i);
+    if (area2(outer) < 0) ring.reverse();
+    const hs = holes.map((h) => {
+      const base = P.length; h.forEach((p) => P.push(p));
+      const idx = h.map((_, i) => base + i);
+      if (area2(h) > 0) idx.reverse(); // holes clockwise
+      return idx;
+    });
+    // Bridge each hole into the ring, rightmost hole first: from its rightmost point to the nearest ring point
+    // that sees it (the bridge crosses no edge of the ring or of any hole).
+    hs.sort((a, b) => Math.max(...b.map((i) => P[i][0])) - Math.max(...a.map((i) => P[i][0])));
+    const pending = hs.slice();
+    while (pending.length) {
+      const h = pending.shift();
+      let mi = 0; h.forEach((i, k) => { if (P[i][0] > P[h[mi]][0]) mi = k; });
+      const M = P[h[mi]];
+      const edges = [];
+      for (let k = 0; k < ring.length; k++) edges.push([P[ring[k]], P[ring[(k + 1) % ring.length]]]);
+      for (const o of [h, ...pending]) for (let k = 0; k < o.length; k++) edges.push([P[o[k]], P[o[(k + 1) % o.length]]]);
+      const order = ring.map((v, k) => k).sort((a, b) => Math.hypot(P[ring[a]][0] - M[0], P[ring[a]][1] - M[1]) - Math.hypot(P[ring[b]][0] - M[0], P[ring[b]][1] - M[1]));
+      let bk = order[0];
+      for (const k of order) {
+        const V = P[ring[k]];
+        if (!edges.some(([a, b]) => segCross(M, V, a, b))) { bk = k; break; }
+      }
+      const hole = h.slice(mi).concat(h.slice(0, mi));
+      ring = ring.slice(0, bk + 1).concat(hole, [hole[0], ring[bk]], ring.slice(bk + 1));
+    }
+    // Ear clipping.
+    const tris = [];
+    const V = ring.slice();
+    let guard = 0;
+    while (V.length > 3 && guard++ < 10000) {
+      let clipped = false;
+      for (let k = 0; k < V.length; k++) {
+        const ia = V[(k + V.length - 1) % V.length], ib = V[k], ic = V[(k + 1) % V.length];
+        const a = P[ia], b = P[ib], c = P[ic];
+        const o = orient(a, b, c);
+        if (Math.abs(o) <= 1e-12) { V.splice(k, 1); clipped = true; break; } // zero-area corner
+        if (o < 0) continue; // reflex
+        let ear = true;
+        for (const j of V) {
+          if (j === ia || j === ib || j === ic) continue;
+          const p = P[j];
+          if ((p[0] === a[0] && p[1] === a[1]) || (p[0] === b[0] && p[1] === b[1]) || (p[0] === c[0] && p[1] === c[1])) continue;
+          if (inTri(p, a, b, c)) { ear = false; break; }
+        }
+        if (ear) { tris.push([ia, ib, ic]); V.splice(k, 1); clipped = true; break; }
+      }
+      if (!clipped) { // degenerate input: fan the rest
+        for (let k = 1; k + 1 < V.length; k++) tris.push([V[0], V[k], V[k + 1]]);
+        return tris;
+      }
+    }
+    if (V.length === 3 && orient(P[V[0]], P[V[1]], P[V[2]]) > 1e-12) tris.push([V[0], V[1], V[2]]);
+    return tris;
+  }
+
+  // ---------------------------------------------------------------- planes
+  // A face's frame: n out of it, u along the ship (game X projected; Z for faces that look fore or aft), v = n x u.
+  function frameOf(n, pref) {
+    let u = sub(pref || [1, 0, 0], mul(n, dot(pref || [1, 0, 0], n)));
+    if (len(u) < 0.2) u = sub([0, 0, 1], mul(n, n[2]));
+    if (len(u) < 0.2) u = sub([0, 1, 0], mul(n, n[1]));
+    u = norm(u);
+    return { n, u, v: cross(n, u) };
+  }
+  const to2 = (f, o, p) => { const d = sub(p, o); return [dot(d, f.u), dot(d, f.v)]; };
+  const from2 = (f, o, q) => add(o, add(mul(f.u, q[0]), mul(f.v, q[1])));
+
+  // ---------------------------------------------------------------- project model
+  // Version 2 (Hull Blockout 0.2): stations loft in list order (bow first) and may pitch; extra lofted bodies; more part
+  // kinds and arrays; asymmetric hulls; several engines; character knobs (style); snapshots; a reference underlay.
+  function newId(prefix) { return prefix + Math.random().toString(36).slice(2, 9); }
+  const CLASSES = ["Frigate", "Destroyer", "Cruiser", "Battlecruiser", "Battleship", "Industrial", "Carrier", "Dreadnought", "Titan", "Other"];
+  // Triangle targets per class: the detailed EVE low-detail references' medians, rounded (see the feature spec).
+  const TRI_BUDGET = { Frigate: 1000, Destroyer: 2000, Cruiser: 2500, Battlecruiser: 3600, Battleship: 4000, Industrial: 2000, Carrier: 12000, Dreadnought: 6000, Titan: 15000, Other: 3000 };
+  const LAYERS = ["Structure", "Detail", "Greebles"];
+  const PART_KINDS = ["box", "block", "fin", "sponson", "wedge", "cylinder", "curvedFin", "strut", "ring", "plate"];
+  // The character knobs: neutral values. Scales multiply; the rest add (each roughly -1..1).
+  const STYLE_NEUTRAL = { length: 1, beam: 1, height: 1, bowSharp: 0, sternBlunt: 0, hook: 0, sag: 0, fullness: 0, pinchTop: 0, pinchBottom: 0 };
+  const STYLE_RANGE = { length: [0.5, 2], beam: [0.4, 2.5], height: [0.4, 2.5], bowSharp: [-1, 1], sternBlunt: [-1, 1], hook: [-1, 1], sag: [-1, 1], fullness: [-1, 1], pinchTop: [-0.9, 0.9], pinchBottom: [-0.9, 0.9] };
+  function defaultSettings() {
+    return {
+      gridUnit: 40,                 // cm; a socket's side is units x gridUnit
+      sizeUnits: { Small_Weapon: 1, Medium_Weapon: 2, Large_Weapon: 4, Huge_Weapon: 8 },
+      socketDepth: 0.5,             // x side
+      rim: 0.2,                     // x side: flat margin round a socket, and a platform's lip
+      spacing: 20,                  // cm between socket rims
+      maxTilt: 70,                  // degrees a socket may face away from its arc's centre
+      flatness: 0.04,               // x side: how far a face may bend and still take a flush socket
+      sampleStep: 40,               // cm between candidate points
+      rayStep: 15,                  // degrees between coverage rays
+      minCoverage: 0.25,            // a hardpoint that sees less than this isn't placed
+      platformPenalty: 0.08,        // coverage given up to avoid a raised platform
+      turretHeight: 0.35,           // x side: the turret's pivot above the socket (where rays start)
+      turretRadius: 0.6,            // x side: the rough turret volume other hardpoints' rays hit
+      blockByHardpoints: true,
+      autoSolve: true,
+      triBudget: Object.assign({}, TRI_BUDGET),
+    };
+  }
+  function newStation(x, w, h, z = 0, shape = "poly") { return { id: newId("st"), x, z, y: 0, w, h, top: 1, bottom: 1, pitch: 0, shape, pts: null }; }
+  function newEngine(o = {}) { return Object.assign({ id: newId("en"), name: "Main", enabled: true, body: null, Y: 0, Z: 0, length: 150, width: 240, height: 180, mirror: false }, o); }
+  function newHull(name) {
+    return {
+      id: newId("hull"), name: name || "Hull", sides: 8, notes: "", class: "Frigate", symmetric: true, followSpine: false,
+      stations: [
+        newStation(720, 120, 90, -10), newStation(500, 200, 150, 0), newStation(100, 300, 220, 10),
+        newStation(-300, 320, 240, 10), newStation(-600, 280, 220, 0),
+      ],
+      style: Object.assign({}, STYLE_NEUTRAL),
+      bodies: [],
+      parts: [],
+      arcs: [],
+      pins: [],
+      engines: [newEngine()],
+      snapshots: [],
+      ref: null,
+    };
+  }
+  function newPart(kind, at) {
+    const P = { id: newId("pt"), name: kind[0].toUpperCase() + kind.slice(1), kind, pos: at || { X: 0, Y: 0, Z: 0 }, size: { X: 200, Y: 120, Z: 80 }, taperX: 1, taperY: 1, sweep: 0, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, mirror: false, layer: "Detail", group: "" };
+    if (kind === "block") Object.assign(P, { name: "Superstructure", size: { X: 220, Y: 140, Z: 90 }, taperX: 0.75, taperY: 0.8, layer: "Structure" });
+    if (kind === "fin") Object.assign(P, { name: "Fin", size: { X: 220, Y: 16, Z: 160 }, taperX: 0.4, taperY: 1, sweep: -60 });
+    if (kind === "sponson") Object.assign(P, { name: "Sponson", size: { X: 200, Y: 90, Z: 70 }, taperX: 0.85, taperY: 0.9, mirror: true, layer: "Structure" });
+    if (kind === "wedge") Object.assign(P, { name: "Wedge", size: { X: 240, Y: 140, Z: 70 }, taperX: 1, taperY: 0 });
+    if (kind === "cylinder") Object.assign(P, { name: "Cylinder", size: { X: 200, Y: 60, Z: 60 }, radius2: 1, segments: 8 });
+    if (kind === "curvedFin") Object.assign(P, { name: "Curved fin", size: { X: 260, Y: 14, Z: 200 }, taperX: 0.35, sweep: -80, bend: 50, segments: 6 });
+    if (kind === "strut") Object.assign(P, { name: "Strut", from: { X: 0, Y: 0, Z: 0 }, to: { X: 0, Y: 200, Z: 0 }, size: { X: 24, Y: 24, Z: 24 }, segments: 4 });
+    if (kind === "ring") Object.assign(P, { name: "Ring", size: { X: 40, Y: 300, Z: 30 }, arc: 360, segments: 16 });
+    if (kind === "plate") Object.assign(P, { name: "Plate", size: { X: 160, Y: 100, Z: 8 }, taperX: 0.92, taperY: 0.92 });
+    if (kind === "strut" && at) { P.from = { X: at.X, Y: at.Y, Z: at.Z }; P.to = { X: at.X, Y: at.Y + 200, Z: at.Z }; }
+    return P;
+  }
+  // A lofted body beside the main hull: its own stations, placed, rotated and optionally mirrored like a part.
+  function newBody(kind = "pod", at) {
+    const B = { id: newId("bd"), name: "Pod", kind, sides: 8, symmetric: true, followSpine: false, pos: at || { X: 0, Y: 220, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, mirror: true, layer: "Structure", stations: [] };
+    if (kind === "pod") B.stations = [newStation(160, 0, 0), newStation(110, 70, 60), newStation(-120, 80, 70), newStation(-180, 50, 50)];
+    if (kind === "boom") Object.assign(B, { name: "Boom", sides: 6, stations: [newStation(300, 0, 0), newStation(240, 40, 40), newStation(-300, 40, 40), newStation(-340, 60, 60)] });
+    if (kind === "prong") Object.assign(B, { name: "Prong", sides: 6, pos: at || { X: 650, Y: 70, Z: 0 }, stations: [newStation(260, 0, 0), newStation(120, 50, 70), newStation(-80, 90, 110)] });
+    if (kind === "nacelle") Object.assign(B, { name: "Nacelle", sides: 10, stations: [newStation(200, 40, 40), newStation(150, 90, 90), newStation(-150, 90, 90), newStation(-200, 70, 70)] });
+    return B;
+  }
+  function newArc(name, dir = "Dorsal", o = {}) {
+    const [yaw, pitch] = DIRECTIONS[dir] || [0, 0];
+    return Object.assign({ id: newId("arc"), name: name || dir, dir, yaw, pitch, h: 270, v: 90, size: "Medium_Weapon", type: "Ballistic_Hardpoint", count: 1, priority: 0, mirror: true, enabled: true }, o);
+  }
+  function newProject() {
+    const h = newHull("Frigate");
+    h.arcs.push(newArc("Spinal", "Forward", { h: 15, v: 15, size: "Medium_Weapon", type: "Energy_Hardpoint", count: 1, priority: 2 }));
+    h.arcs.push(newArc("DorsalTurret", "Dorsal", { count: 2 }));
+    h.arcs.push(newArc("BroadsidePort", "Port", { h: 150, v: 70, size: "Small_Weapon", count: 2 }));
+    return { format: FORMAT, version: VERSION, settings: defaultSettings(), hulls: [h] };
+  }
+  // Fill in what a hull may lack, and move a version 1 hull to version 2 (stations into bow-first order, one engine
+  // into the engines list).
+  function upgradeHull(h, fromVersion) {
+    h.parts = h.parts || []; h.arcs = h.arcs || []; h.pins = h.pins || []; h.bodies = h.bodies || []; h.snapshots = h.snapshots || [];
+    h.stations = h.stations || [];
+    if (fromVersion < 2) h.stations.sort((a, b) => num(b.x) - num(a.x));
+    for (const s of h.stations) { if (s.pitch === undefined) s.pitch = 0; if (s.y === undefined) s.y = 0; }
+    if (h.symmetric === undefined) h.symmetric = true;
+    if (h.followSpine === undefined) h.followSpine = false;
+    if (!h.class) h.class = "Frigate";
+    h.style = Object.assign({}, STYLE_NEUTRAL, h.style || {});
+    if (!Array.isArray(h.engines)) {
+      const e = h.engine || {};
+      h.engines = [newEngine({ enabled: e.enabled !== false, length: num(e.length, 150), width: num(e.width, 240), height: num(e.height, 180), Z: num(e.z, 0) })];
+    }
+    delete h.engine;
+    for (const p of h.parts) { if (!p.layer) p.layer = p.kind === "block" || p.kind === "sponson" ? "Structure" : "Detail"; if (p.group === undefined) p.group = ""; }
+    for (const b of h.bodies) { b.stations = b.stations || []; if (!b.layer) b.layer = "Structure"; if (b.symmetric === undefined) b.symmetric = true; for (const s of b.stations) { if (s.pitch === undefined) s.pitch = 0; if (s.y === undefined) s.y = 0; } }
+    if (h.ref === undefined) h.ref = null;
+    return h;
+  }
+  function load(text) {
+    const d = JSON.parse(text);
+    if (!d || d.format !== FORMAT) throw new Error("Not a Hull Blockout project.");
+    const from = num(d.version, 1);
+    if (from > VERSION) throw new Error(`This project was saved by a newer Hull Blockout (format ${from}).`);
+    d.settings = Object.assign(defaultSettings(), d.settings || {});
+    d.settings.sizeUnits = Object.assign(defaultSettings().sizeUnits, d.settings.sizeUnits || {});
+    d.settings.triBudget = Object.assign({}, TRI_BUDGET, d.settings.triBudget || {});
+    for (const h of d.hulls || []) upgradeHull(h, from);
+    d.version = VERSION;
+    return d;
+  }
+  const save = (P) => JSON.stringify(P, null, 2);
+  function duplicateHull(P, h) {
+    const c = clone(h); c.id = newId("hull"); c.name = uniqueName(P, h.name + "_Variant");
+    for (const s of c.stations) s.id = newId("st");
+    const arcIds = {};
+    for (const a of c.arcs) { const o = a.id; a.id = newId("arc"); arcIds[o] = a.id; }
+    for (const p of c.parts) p.id = newId("pt");
+    for (const b of c.bodies || []) { b.id = newId("bd"); for (const s of b.stations) s.id = newId("st"); }
+    for (const e of c.engines || []) e.id = newId("en");
+    for (const p of c.pins) p.arcId = arcIds[p.arcId] || p.arcId;
+    c.snapshots = [];
+    return c;
+  }
+  function uniqueName(P, base) { const taken = new Set(P.hulls.map((h) => h.name)); let n = base, i = 2; while (taken.has(n)) n = base + i++; return n; }
+  const sideOf = (S, size) => num(S.sizeUnits[size], 1) * num(S.gridUnit, 40);
+  const safeName = (s) => String(s || "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "Hardpoint";
+  const typeShort = (t) => String(t || "").replace(/_Hardpoint$/, "");
+
+  // ---------------------------------------------------------------- matrices
+  const matMul = (A, B) => [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j]));
+  const matT = (A) => [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[j][i]));
+  const matCols = (X, Y, Z) => [[X[0], Y[0], Z[0]], [X[1], Y[1], Z[1]], [X[2], Y[2], Z[2]]];
+  const colOf = (m, j) => [m[0][j], m[1][j], m[2][j]];
+  const rotatorOf = (m) => { const r = Axes.axesToRotator(colOf(m, 0), colOf(m, 1), colOf(m, 2)); return { Pitch: tidy(r.Pitch, 2), Yaw: tidy(r.Yaw, 2), Roll: tidy(r.Roll, 2) }; };
+
+  // ---------------------------------------------------------------- the hull: stations lofted along the spine
+  // A station's half profile: K/2 points on the starboard side (y > 0), top to bottom, in [-1, 1] x [-1, 1]. The
+  // port side mirrors it (or, on an asymmetric hull, may be its own: ptsPort), so the top and bottom are flat edges,
+  // which take centreline sockets. fullness (-1..1) leans a poly or box profile toward a diamond (-) or a box (+).
+  function boxHalf(m) {
+    const c = 0.3;
+    if (m === 2) return [[1, 1], [1, -1]];
+    if (m === 3) return [[1 - c, 1], [1, 0], [1 - c, -1]];
+    const out = [[1 - c, 1]];
+    for (let j = 0; j < m - 2; j++) out.push([1, (1 - c) - (2 * (1 - c) * j) / (m - 3)]);
+    out.push([1 - c, -1]);
+    return out;
+  }
+  function polyHalf(K) {
+    const m = K / 2, raw = [];
+    for (let j = 0; j < m; j++) { const t = Math.PI / 2 - Math.PI / K - (j * 2 * Math.PI) / K; raw.push([Math.cos(t), Math.sin(t)]); }
+    const my = Math.max(...raw.map((p) => Math.abs(p[0]))), mz = Math.max(...raw.map((p) => Math.abs(p[1])));
+    return raw.map((p) => [p[0] / my, p[1] / mz]);
+  }
+  function halfProfile(st, K, fullness = 0) {
+    const m = K / 2;
+    if (st.shape === "custom" && Array.isArray(st.pts) && st.pts.length === m) return st.pts.map((p) => [clamp(num(p[0]), 0, 1), clamp(num(p[1]), -1, 1)]);
+    let base = st.shape === "box" ? boxHalf(m) : polyHalf(K);
+    const u = clamp(num(fullness), -1, 1);
+    if (u > 0) { const bx = boxHalf(m); base = base.map((p, i) => [p[0] + (bx[i][0] - p[0]) * u, p[1] + (bx[i][1] - p[1]) * u]); }
+    else if (u < 0) base = base.map(([y, z]) => [y * (1 + u * Math.abs(z) * 0.85), z]);
+    return base;
+  }
+  // The port half of a station (asymmetric hulls): its own points if it has them, else the starboard half.
+  function portHalf(st, K, fullness = 0) {
+    const m = K / 2;
+    if (Array.isArray(st.ptsPort) && st.ptsPort.length === m) return st.ptsPort.map((p) => [clamp(num(p[0]), 0, 1), clamp(num(p[1]), -1, 1)]);
+    return halfProfile(st, K, fullness);
+  }
+  // A station's ring in game space: starboard top to bottom, then port bottom to top. The ring lies in the plane
+  // through the station's centre (x, y, z) facing forward, tilted by pitch (degrees; + leans the top forward, which is
+  // where a section stands when the keel climbs toward the bow).
+  function ring(st, K, opts = {}) {
+    const half = halfProfile(st, K, opts.fullness);
+    const port = opts.asymmetric ? portHalf(st, K, opts.fullness) : half;
+    const w = Math.max(0, num(st.w)), h = Math.max(0, num(st.h)), top = num(st.top, 1), bot = num(st.bottom, 1);
+    const P = num(st.pitch) * D2R, cp = Math.cos(P), sp = Math.sin(P);
+    const cx = num(st.x), cy = opts.asymmetric ? num(st.y) : 0, cz = num(st.z);
+    const place = (yl, zn, sign) => {
+      const s = bot + (top - bot) * (zn + 1) / 2;
+      const y = sign * yl * s * w / 2, zl = zn * h / 2;
+      return [cx - zl * sp, cy + y, cz + zl * cp];
+    };
+    const stb = half.map(([y, zn]) => place(y, zn, 1));
+    const prt = port.slice().reverse().map(([y, zn]) => place(y, zn, -1));
+    return stb.concat(prt);
+  }
+  // A point on a station's plane back to its profile coordinates [y (0..1 of the half width), zn (-1..1)], the inverse
+  // of ring() (dragging a profile point in the viewport). side: 1 starboard, -1 port.
+  function profileCoords(st, p, side = 1, asymmetric = false) {
+    const P = num(st.pitch) * D2R, cp = Math.cos(P), sp = Math.sin(P);
+    const d = [p[0] - num(st.x), p[1] - (asymmetric ? num(st.y) : 0), p[2] - num(st.z)];
+    const zl = -d[0] * sp + d[2] * cp;
+    const h = Math.max(1e-6, num(st.h)), w = Math.max(1e-6, num(st.w));
+    const zn = clamp(zl / (h / 2), -1, 1);
+    const s = num(st.bottom, 1) + (num(st.top, 1) - num(st.bottom, 1)) * (zn + 1) / 2;
+    const y = clamp((side * d[1]) / Math.max(1e-6, s * w / 2), 0, 1);
+    return [tidy(y), tidy(zn)];
+  }
+  // Flip a closed shell's faces if they point in (negative signed volume).
+  function orientShell(faces) {
+    let vol = 0;
+    for (const f of faces) for (let i = 1; i + 1 < f.pts.length; i++) vol += dot(f.pts[0], cross(f.pts[i], f.pts[i + 1]));
+    if (vol < 0) for (const f of faces) f.pts.reverse();
+    return faces;
+  }
+  // Pitch for every station so its section stands square to the spine (the line through its neighbours' centres).
+  function spinePitches(stations) {
+    const c = stations.map((s) => [num(s.x), num(s.z)]);
+    return stations.map((s, i) => {
+      const a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)];
+      const t = [a[0] - b[0], a[1] - b[1]]; // toward the bow
+      if (Math.hypot(t[0], t[1]) < 1e-6) return 0;
+      return tidy(Math.atan2(t[1], t[0]) * R2D, 2);
+    });
+  }
+  // Loft a list of stations (bow first) into side quads and end caps. opts: { sides, asymmetric, fullness, src, keyPrefix }
+  function loftStations(stations, opts) {
+    const K = clamp(Math.round(num(opts.sides, 8) / 2) * 2, 4, 32);
+    if (stations.length < 2) return [];
+    const rings = stations.map((s) => ring(s, K, opts));
+    const faces = [];
+    const pre = opts.keyPrefix || "";
+    for (let i = 0; i + 1 < rings.length; i++) {
+      const A = rings[i], B = rings[i + 1];
+      for (let j = 0; j < K; j++) {
+        const q = dedupe([A[j], A[(j + 1) % K], B[(j + 1) % K], B[j]]);
+        if (q.length >= 3 && len(newell(q)) > 1e-6) faces.push({ pts: q, src: opts.src || "hull", key: `${pre}s${i}f${j}` });
+      }
+    }
+    // Caps: each shares its ring's edges with the side quads, so it runs the other way round from them (the bow ring
+    // reversed, the stern ring as is) for the shell to be consistently wound.
+    for (const [r, k] of [[rings[0].slice().reverse(), "bow"], [rings[rings.length - 1], "stern"]]) {
+      const c = dedupe(r);
+      if (c.length >= 3 && len(newell(c)) > 1e-3) faces.push({ pts: c, src: opts.src || "hull", key: pre + k });
+    }
+    return orientShell(faces);
+  }
+
+  // ---------------------------------------------------------------- character knobs (style)
+  // The effective stations of the main hull: the designer's stations with the style knobs applied (scales, bow and
+  // stern shaping, keel hook and sag, section pinch), then pitched to follow the spine if asked. Knobs at neutral give
+  // back the stations exactly.
+  function styleOf(hull) { return Object.assign({}, STYLE_NEUTRAL, hull.style || {}); }
+  function styleFrame(hull) {
+    const xs = hull.stations.map((s) => num(s.x));
+    const x0 = xs.length ? Math.min(...xs) : 0, x1 = xs.length ? Math.max(...xs) : 1;
+    return { x0, x1, xc: (x0 + x1) / 2, L: Math.max(1, x1 - x0) };
+  }
+  // A point (game cm) from the designer's space into the styled space (the overall scales only: parts, bodies, engines).
+  // The keel's vertical shift at designer x from the hook and sag knobs (cm).
+  function keelShift(hull, x) {
+    const s = styleOf(hull), f = styleFrame(hull), t = (x - f.x0) / f.L;
+    let z = 0;
+    if (t > 0.55) z -= s.hook * 0.22 * f.L * s.length * ((Math.min(t, 1.2) - 0.55) / 0.45) ** 2; // + droops the bow
+    z += s.sag * 0.08 * f.L * s.length * Math.max(0, 1 - (2 * t - 1) ** 2);                      // + arches the middle up
+    return z;
+  }
+  function styleScalePoint(hull, p) {
+    const s = styleOf(hull), f = styleFrame(hull);
+    return [f.xc + (p[0] - f.xc) * s.length, p[1] * s.beam, p[2] * s.height + keelShift(hull, p[0])];
+  }
+  function effectiveStations(hull) {
+    const s = styleOf(hull), f = styleFrame(hull);
+    const bowRamp = (t) => (t > 0.5 ? ((t - 0.5) / 0.5) ** 2 : 0);
+    const sternRamp = (t) => (t < 0.5 ? ((0.5 - t) / 0.5) ** 2 : 0);
+    const out = hull.stations.map((st) => {
+      const t = (num(st.x) - f.x0) / f.L;
+      const e = Object.assign({}, st);
+      const k = clamp(1 - s.bowSharp * 0.9 * bowRamp(t), 0.02, 3) * clamp(1 + s.sternBlunt * 0.8 * sternRamp(t), 0.05, 3);
+      e.w = num(st.w) * s.beam * k; e.h = num(st.h) * s.height * k;
+      e.y = num(st.y) * s.beam;
+      e.z = num(st.z) * s.height + keelShift(hull, num(st.x));
+      e.x = f.xc + (num(st.x) - f.xc) * s.length;
+      e.top = Math.max(0, num(st.top, 1) * (1 - s.pinchTop));
+      e.bottom = Math.max(0, num(st.bottom, 1) * (1 - s.pinchBottom));
+      return e;
+    });
+    if (hull.followSpine) spinePitches(out).forEach((p, i) => { out[i].pitch = p; });
+    return out;
+  }
+  // Write the knobs into the stations, parts, bodies and engines, and set the knobs back to neutral.
+  function bakeStyle(hull) {
+    const eff = effectiveStations(hull);
+    const sc = (p) => styleScalePoint(hull, [num(p.X), num(p.Y), num(p.Z)]);
+    const s = styleOf(hull);
+    const V = (a) => ({ X: tidy(a[0]), Y: tidy(a[1]), Z: tidy(a[2]) });
+    for (const p of hull.parts) {
+      p.pos = V(sc(p.pos));
+      p.size = { X: tidy(num(p.size.X) * s.length), Y: tidy(num(p.size.Y) * s.beam), Z: tidy(num(p.size.Z) * s.height) };
+      if (p.from) p.from = V(sc(p.from));
+      if (p.to) p.to = V(sc(p.to));
+    }
+    for (const b of hull.bodies) {
+      b.pos = V(sc(b.pos));
+      for (const st of b.stations) { st.x = tidy(num(st.x) * s.length); st.w = tidy(num(st.w) * s.beam); st.h = tidy(num(st.h) * s.height); st.z = tidy(num(st.z) * s.height); }
+    }
+    for (const e of hull.engines) { e.Y = tidy(num(e.Y) * s.beam); e.Z = tidy(num(e.Z) * s.height); e.width = tidy(num(e.width) * s.beam); e.height = tidy(num(e.height) * s.height); e.length = tidy(num(e.length) * s.length); }
+    for (const p of hull.pins) { const q = sc([num(p.Location.X), num(p.Location.Y), num(p.Location.Z)]); p.Location = V(q); }
+    hull.stations = eff.map((e) => Object.assign(e, { x: tidy(e.x), y: tidy(e.y), z: tidy(e.z), w: tidy(e.w), h: tidy(e.h), top: tidy(e.top), bottom: tidy(e.bottom), pitch: tidy(num(e.pitch), 2) }));
+    if (num(s.fullness) !== 0) {
+      const K = clamp(Math.round(num(hull.sides, 8) / 2) * 2, 4, 32);
+      for (const st of hull.stations) if (st.shape !== "custom") { st.pts = halfProfile(st, K, s.fullness).map((p) => p.map((v) => tidy(v))); st.shape = "custom"; }
+    }
+    hull.followSpine = false;
+    hull.style = Object.assign({}, STYLE_NEUTRAL);
+    return hull;
+  }
+
+  // ---------------------------------------------------------------- variations
+  // A small seeded generator (mulberry32), so the same seed and settings give the same variations.
+  function rng(seed) { let a = (num(seed, 1) * 2654435761) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  // count copies of the hull with the unlocked knobs moved within range (0..1: a share of each knob's span), and
+  // optionally the parts' sizes and positions. opts: { count, range, seed, locks: { knob: true }, parts }
+  function variations(hull, opts = {}) {
+    const count = clamp(Math.round(num(opts.count, 6)), 1, 24), range = clamp(num(opts.range, 0.2), 0, 1), seed = num(opts.seed, 1), locks = opts.locks || {};
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const R = rng(seed * 1000 + i + 1), r = () => R() * 2 - 1;
+      const v = clone(hull);
+      const s = styleOf(v);
+      for (const k of Object.keys(STYLE_NEUTRAL)) {
+        if (locks[k]) continue;
+        const [lo, hi] = STYLE_RANGE[k];
+        if (k === "length" || k === "beam" || k === "height") s[k] = tidy(clamp(s[k] * (1 + r() * range * 0.6), lo, hi), 3);
+        else s[k] = tidy(clamp(s[k] + r() * range * (hi - lo) * 0.5, lo, hi), 3);
+      }
+      v.style = s;
+      if (opts.parts) for (const p of v.parts) {
+        const g = 1 + r() * range * 0.5;
+        p.size = { X: tidy(num(p.size.X) * g), Y: tidy(num(p.size.Y) * (1 + r() * range * 0.5)), Z: tidy(num(p.size.Z) * (1 + r() * range * 0.5)) };
+        p.pos = { X: tidy(num(p.pos.X) + r() * range * num(p.size.X)), Y: num(p.pos.Y), Z: num(p.pos.Z) };
+      }
+      v.variation = { seed, index: i };
+      out.push(v);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- profile tools
+  // The stations strictly between two stations (list order) get profiles blended from the first to the second.
+  function morphProfiles(owner, aId, bId, sides) {
+    const st = owner.stations, ia = st.findIndex((s) => s.id === aId), ib = st.findIndex((s) => s.id === bId);
+    if (ia < 0 || ib < 0 || Math.abs(ia - ib) < 2) return 0;
+    const K = clamp(Math.round(num(sides, 8) / 2) * 2, 4, 32);
+    const [i0, i1] = ia < ib ? [ia, ib] : [ib, ia];
+    const A = halfProfile(st[i0], K), B = halfProfile(st[i1], K);
+    let n = 0;
+    for (let i = i0 + 1; i < i1; i++) {
+      const t = (i - i0) / (i1 - i0);
+      st[i].pts = A.map((p, j) => [tidy(p[0] + (B[j][0] - p[0]) * t), tidy(p[1] + (B[j][1] - p[1]) * t)]);
+      st[i].shape = "custom";
+      st[i].top = tidy(num(st[i0].top, 1) + (num(st[i1].top, 1) - num(st[i0].top, 1)) * t);
+      st[i].bottom = tidy(num(st[i0].bottom, 1) + (num(st[i1].bottom, 1) - num(st[i0].bottom, 1)) * t);
+      n++;
+    }
+    return n;
+  }
+
+  // ---------------------------------------------------------------- snapshots
+  const snapshotData = (hull) => { const c = clone(hull); delete c.snapshots; delete c.exportPath; delete c.shipDesigner; return c; };
+  function takeSnapshot(hull, name) {
+    hull.snapshots = hull.snapshots || [];
+    const s = { id: newId("sn"), name: name || `Snapshot ${hull.snapshots.length + 1}`, data: snapshotData(hull) };
+    hull.snapshots.push(s);
+    return s;
+  }
+  // Put a snapshot's shape back (its id, name, snapshots, export settings stay the hull's).
+  function restoreSnapshot(hull, snapId) {
+    const s = (hull.snapshots || []).find((x) => x.id === snapId);
+    if (!s) return false;
+    const keep = { id: hull.id, name: hull.name, snapshots: hull.snapshots, exportPath: hull.exportPath, shipDesigner: hull.shipDesigner };
+    for (const k of Object.keys(hull)) delete hull[k];
+    Object.assign(hull, clone(s.data), keep);
+    if (keep.exportPath === undefined) delete hull.exportPath;
+    if (keep.shipDesigner === undefined) delete hull.shipDesigner;
+    upgradeHull(hull, VERSION);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- parts
+  // Closed shell from rings of equal point count (each ring a polygon facing along the sweep): side quads, and end caps
+  // unless the rings wrap round (wrap: the last ring joins the first, a torus).
+  function ringShell(rings, wrap, tag) {
+    const n = rings[0].length, faces = [];
+    const last = wrap ? rings.length : rings.length - 1;
+    for (let i = 0; i < last; i++) {
+      const A = rings[i], B = rings[(i + 1) % rings.length];
+      for (let j = 0; j < n; j++) {
+        const q = dedupe([A[j], A[(j + 1) % n], B[(j + 1) % n], B[j]]);
+        if (q.length >= 3 && len(newell(q)) > 1e-6) faces.push({ pts: q, key: `${tag}:${i * n + j}` });
+      }
+    }
+    if (!wrap) {
+      const c0 = dedupe(rings[0].slice().reverse()), c1 = dedupe(rings[rings.length - 1]);
+      if (c0.length >= 3 && len(newell(c0)) > 1e-6) faces.push({ pts: c0, key: `${tag}:c0` });
+      if (c1.length >= 3 && len(newell(c1)) > 1e-6) faces.push({ pts: c1, key: `${tag}:c1` });
+    }
+    return orientShell(faces);
+  }
+  // A polygon of n points round the X axis (radius ry by rz), as [x, y, z].
+  const roundRing = (x, ry, rz, n, phase = 0) => Array.from({ length: n }, (_, i) => { const a = phase + (i * 2 * Math.PI) / n; return [x, Math.cos(a) * ry, Math.sin(a) * rz]; });
+  // A part's shape in its own frame (centre at the origin): a list of polygon faces (unoriented; a closed shell).
+  function partLocal(part) {
+    const sx = num(part.size?.X, 100) / 2, sy = num(part.size?.Y, 100) / 2, sz = num(part.size?.Z, 100) / 2;
+    const kind = part.kind;
+    if (kind === "cylinder") {
+      const n = clamp(Math.round(num(part.segments, 8)), 3, 24), r2 = Math.max(0, num(part.radius2, 1));
+      return ringShell([roundRing(-sx, sy, sz, n, Math.PI / n), roundRing(sx, sy * r2, sz * r2, n, Math.PI / n)], false, "cy");
+    }
+    if (kind === "curvedFin") {
+      // A fin standing up from its root (Z = -sz), bent backwards along an arc of `bend` degrees as it rises, swept by
+      // `sweep` cm at the tip, its chord tapering to taperX.
+      const n = clamp(Math.round(num(part.segments, 6)), 2, 16), bend = num(part.bend, 40) * D2R, tx = num(part.taperX, 0.4), sw = num(part.sweep, 0);
+      const rings = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, ch = sx * (1 + (tx - 1) * t), th = sy * (1 - 0.6 * t);
+        const a = bend * t, H = 2 * sz;
+        // the spine of the fin: an arc in the XZ plane from the root up
+        const R = bend > 1e-4 ? H / bend : Infinity;
+        const px = Number.isFinite(R) ? -R * (1 - Math.cos(a)) : 0, pz = Number.isFinite(R) ? R * Math.sin(a) : H * t;
+        const cx = px + sw * t, cz = -sz + pz;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        // the chord runs along the arc's tangent-perpendicular in XZ: (cos a, sin a) is along X tilted
+        const corner = (u, v) => [cx + u * ch * ca, v * th, cz + u * ch * sa];
+        rings.push([corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)]);
+      }
+      return ringShell(rings, false, "cf");
+    }
+    if (kind === "ring") {
+      // A ring (or arch, arc < 360) round the X axis: radius size.Y/2 to the tube's middle, the tube size.X long (along
+      // X) and size.Z thick (radially).
+      const n = clamp(Math.round(num(part.segments, 16)), 3, 64), arcD = clamp(num(part.arc, 360), 10, 360), R = sy, tl = sx, tt = sz;
+      const full = arcD >= 359.999, steps = full ? n : n + 1;
+      const a0 = (-arcD / 2 + 90) * D2R; // centred on the top (+Z)
+      const rings = [];
+      for (let i = 0; i < steps; i++) {
+        const a = a0 + (arcD * D2R * i) / n, cy = Math.cos(a), cz = Math.sin(a);
+        const pt = (dx, dr) => [dx, (R + dr) * cy, (R + dr) * cz];
+        rings.push([pt(-tl, -tt), pt(tl, -tt), pt(tl, tt), pt(-tl, tt)]);
+      }
+      return ringShell(rings, full, "rg");
+    }
+    // box-like kinds: box, block, fin, sponson, wedge, plate. A box tapered at the top (taperX / taperY) and swept (top
+    // shifted along X).
+    const tx = num(part.taperX, 1), ty = num(part.taperY, 1), sw = num(part.sweep);
+    const local = [[-sx, -sy, -sz], [sx, -sy, -sz], [sx, sy, -sz], [-sx, sy, -sz], [-sx * tx + sw, -sy * ty, sz], [sx * tx + sw, -sy * ty, sz], [sx * tx + sw, sy * ty, sz], [-sx * tx + sw, sy * ty, sz]];
+    const quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    return quads.map((q, i) => ({ pts: dedupe(q.map((k) => local[k])), key: `bx:${i}` })).filter((f) => f.pts.length >= 3 && len(newell(f.pts)) > 1e-6);
+  }
+  // A strut: a prism of `segments` sides from `from` to `to` (game cm), size.Y wide and size.Z deep.
+  function strutFaces(part) {
+    const a = [num(part.from?.X), num(part.from?.Y), num(part.from?.Z)], b = [num(part.to?.X), num(part.to?.Y), num(part.to?.Z)];
+    const d = sub(b, a); if (len(d) < 1e-3) return [];
+    const X = norm(d);
+    let up = Math.abs(X[2]) < 0.95 ? [0, 0, 1] : [1, 0, 0];
+    const Y = norm(cross(up, X)), Z = cross(X, Y);
+    const n = clamp(Math.round(num(part.segments, 4)), 3, 16), ry = num(part.size?.Y, 24) / 2, rz = num(part.size?.Z, 24) / 2;
+    const ringAt = (o) => Array.from({ length: n }, (_, i) => { const t = Math.PI / n + (i * 2 * Math.PI) / n; return add(o, add(mul(Y, Math.cos(t) * ry), mul(Z, Math.sin(t) * rz))); });
+    return ringShell([ringAt(a), ringAt(b)], false, "st");
+  }
+  // Copies of a part from its array: { kind: line | ring | spine, count, step: {X,Y,Z} (line), axisZ (ring centre's Z),
+  // from / to (spine: X range), surface (spine: top | side | bottom), rotStep (degrees per copy), scaleStep (per copy) }
+  function arrayCopies(part, hull) {
+    const A = part.array;
+    if (!A || num(A.count, 1) <= 1) return [Object.assign({}, part, { copy: 0 })];
+    const n = clamp(Math.round(num(A.count, 1)), 1, 64);
+    const out = [];
+    const base = [num(part.pos?.X), num(part.pos?.Y), num(part.pos?.Z)];
+    for (let i = 0; i < n; i++) {
+      const c = clone(part); c.copy = i; delete c.array;
+      const sc = 1 + num(A.scaleStep) * i;
+      if (sc !== 1) c.size = { X: num(c.size.X) * sc, Y: num(c.size.Y) * sc, Z: num(c.size.Z) * sc };
+      if (A.kind === "ring") {
+        const zc = num(A.axisZ, 0), ang = (i * 360) / n;
+        const a = ang * D2R, ry = base[1], rz = base[2] - zc;
+        const y = ry * Math.cos(a) - rz * Math.sin(a), z = ry * Math.sin(a) + rz * Math.cos(a) + zc;
+        c.pos = { X: base[0], Y: y, Z: z };
+        c.rot = Object.assign({}, c.rot, { Roll: num(c.rot?.Roll) + ang });
+      } else if (A.kind === "spine" && hull) {
+        const x0 = num(A.from, base[0]), x1 = num(A.to, base[0] - 400);
+        const x = n === 1 ? x0 : x0 + ((x1 - x0) * i) / (n - 1);
+        const at = surfaceAt(hull, x, A.surface || "top");
+        const sf = A.surface || "top";
+        c.pos = sf === "side" ? { X: x, Y: at[1] + num(c.size?.Y, 0) / 2, Z: at[2] } : { X: x, Y: base[1], Z: at[2] + (sf === "bottom" ? -1 : 1) * num(c.size?.Z, 0) / 2 };
+        c.rot = Object.assign({}, c.rot, { Yaw: num(c.rot?.Yaw) + num(A.rotStep) * i });
+      } else {
+        const st = A.step || { X: -100, Y: 0, Z: 0 };
+        c.pos = { X: base[0] + num(st.X) * i, Y: base[1] + num(st.Y) * i, Z: base[2] + num(st.Z) * i };
+        if (c.from && c.to) {
+          c.from = { X: num(part.from.X) + num(st.X) * i, Y: num(part.from.Y) + num(st.Y) * i, Z: num(part.from.Z) + num(st.Z) * i };
+          c.to = { X: num(part.to.X) + num(st.X) * i, Y: num(part.to.Y) + num(st.Y) * i, Z: num(part.to.Z) + num(st.Z) * i };
+        }
+        c.rot = Object.assign({}, c.rot, { Yaw: num(c.rot?.Yaw) + num(A.rotStep) * i });
+      }
+      out.push(c);
+    }
+    return out;
+  }
+  // The main hull's surface at x, in the designer's (unstyled) space: [x, half width (top / bottom: 0), z of the top,
+  // bottom or centre]. Interpolates between the two stations either side of x.
+  function surfaceAt(hull, x, surface = "top") {
+    const st = hull.stations.slice().sort((a, b) => num(a.x) - num(b.x));
+    if (!st.length) return [x, 0, 0];
+    let a = st[0], b = st[st.length - 1];
+    for (let i = 0; i + 1 < st.length; i++) if (x >= num(st[i].x) && x <= num(st[i + 1].x)) { a = st[i]; b = st[i + 1]; break; }
+    const t = num(b.x) === num(a.x) ? 0 : clamp((x - num(a.x)) / (num(b.x) - num(a.x)), 0, 1);
+    const L = (k, d = 0) => num(a[k], d) + (num(b[k], d) - num(a[k], d)) * t;
+    const w = L("w"), h = L("h"), z = L("z");
+    if (surface === "side") return [x, w / 2, z];
+    if (surface === "bottom") return [x, 0, z - h / 2];
+    return [x, 0, z + h / 2];
+  }
+  // A part's faces in game space (each copy of its array, and the mirror of each when mirrored). The overall style
+  // scales apply (scale: the hull, for styleScalePoint).
+  function partFaces(part, hull) {
+    const out = [];
+    const S = hull ? styleOf(hull) : STYLE_NEUTRAL;
+    const scalePt = (p) => (hull ? styleScalePoint(hull, p) : p);
+    for (const c of arrayCopies(part, hull)) {
+      let faces;
+      if (c.kind === "strut") {
+        const cs = Object.assign({}, c, {
+          from: (() => { const q = scalePt([num(c.from?.X), num(c.from?.Y), num(c.from?.Z)]); return { X: q[0], Y: q[1], Z: q[2] }; })(),
+          to: (() => { const q = scalePt([num(c.to?.X), num(c.to?.Y), num(c.to?.Z)]); return { X: q[0], Y: q[1], Z: q[2] }; })(),
+        });
+        faces = strutFaces(cs).map((f) => ({ pts: f.pts, key: f.key }));
+      } else {
+        const sized = Object.assign({}, c, { size: { X: num(c.size?.X, 100) * S.length, Y: num(c.size?.Y, 100) * S.beam, Z: num(c.size?.Z, 100) * S.height } });
+        if (c.kind === "ring") sized.size = { X: num(c.size?.X, 40) * S.length, Y: num(c.size?.Y, 300) * Math.min(S.beam, S.height), Z: num(c.size?.Z, 30) * Math.min(S.beam, S.height) };
+        const R = Axes.rotatorToMatrix(c.rot || {});
+        const ctr = scalePt([num(c.pos?.X), num(c.pos?.Y), num(c.pos?.Z)]);
+        faces = partLocal(sized).map((f) => ({ pts: f.pts.map((p) => add(ctr, matApply(R, p))), key: f.key }));
+      }
+      const tagged = (fs, m) => orientShell(fs.map((f) => ({ pts: m ? f.pts.map(mirrorY) : f.pts.slice(), src: "part", part: part.id, layer: part.layer || "Detail", key: `${part.id}#${c.copy}:${f.key}${m ? "m" : ""}`, mirrored: !!m, copy: c.copy })));
+      out.push(...tagged(faces, false));
+      const off = faces.some((f) => f.pts.some((p) => Math.abs(p[1]) > 1e-3));
+      if (part.mirror && off) out.push(...tagged(faces, true));
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- bodies
+  // A body's stations (the overall style scales applied), lofted in its own frame, then rotated and moved into place.
+  function bodyFaces(body, hull) {
+    const S = hull ? styleOf(hull) : STYLE_NEUTRAL;
+    const st = body.stations.map((s) => Object.assign({}, s, { x: num(s.x) * S.length, w: num(s.w) * S.beam, h: num(s.h) * S.height, z: num(s.z) * S.height, y: num(s.y) * S.beam }));
+    if (body.followSpine) spinePitches(st).forEach((p, i) => { st[i].pitch = p; });
+    const local = loftStations(st, { sides: body.sides, asymmetric: body.symmetric === false, src: "body", keyPrefix: body.id + ":" });
+    const R = Axes.rotatorToMatrix(body.rot || {});
+    const c = hull ? styleScalePoint(hull, [num(body.pos?.X), num(body.pos?.Y), num(body.pos?.Z)]) : [num(body.pos?.X), num(body.pos?.Y), num(body.pos?.Z)];
+    const world = local.map((f) => ({ pts: f.pts.map((p) => add(c, matApply(R, p))), key: f.key }));
+    const tag = (fs, m) => orientShell(fs.map((f) => ({ pts: m ? f.pts.map(mirrorY) : f.pts.slice(), src: "body", body: body.id, layer: body.layer || "Structure", key: f.key + (m ? "m" : ""), mirrored: !!m })));
+    const out = tag(world, false);
+    if (body.mirror && Math.abs(c[1]) > 1e-3) out.push(...tag(world, true));
+    return out;
+  }
+  // Each station's ring as drawn in the view (world space), for the main hull and every body: [{ owner, id, ring,
+  // top, centre, station }]
+  function stationRings(hull) {
+    const out = [];
+    const K = clamp(Math.round(num(hull.sides, 8) / 2) * 2, 4, 32);
+    const eff = effectiveStations(hull), asym = hull.symmetric === false, S = styleOf(hull);
+    eff.forEach((e, i) => {
+      const r = ring(e, K, { asymmetric: asym, fullness: S.fullness });
+      out.push({ owner: null, id: hull.stations[i].id, ring: r, top: [e.x, asym ? num(e.y) : 0, Math.max(...r.map((p) => p[2]))], centre: [e.x, asym ? num(e.y) : 0, e.z], station: e, sides: K, asymmetric: asym });
+    });
+    for (const b of hull.bodies) {
+      const Kb = clamp(Math.round(num(b.sides, 8) / 2) * 2, 4, 32);
+      const st = b.stations.map((s) => Object.assign({}, s, { x: num(s.x) * S.length, w: num(s.w) * S.beam, h: num(s.h) * S.height, z: num(s.z) * S.height, y: num(s.y) * S.beam }));
+      if (b.followSpine) spinePitches(st).forEach((p, i) => { st[i].pitch = p; });
+      const R = Axes.rotatorToMatrix(b.rot || {}), c = styleScalePoint(hull, [num(b.pos?.X), num(b.pos?.Y), num(b.pos?.Z)]);
+      const tw = (p) => add(c, matApply(R, p));
+      st.forEach((e, i) => {
+        const r = ring(e, Kb, { asymmetric: b.symmetric === false }).map(tw);
+        out.push({ owner: b.id, id: b.stations[i].id, ring: r, top: r.reduce((m, p) => (p[2] > m[2] ? p : m), r[0]), centre: tw([e.x, 0, e.z]), station: e, sides: Kb, rot: R, origin: c, asymmetric: b.symmetric === false });
+      });
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- engines
+  // Each engine's keep-out box: from the stern of the main hull (or its body) forward, centred on (Y, Z). A mirrored
+  // engine off the centreline has a twin.
+  function engineBoxes(hull) {
+    const out = [];
+    const S = styleOf(hull);
+    const eff = effectiveStations(hull);
+    const mainAft = eff.length ? Math.min(...eff.map((s) => num(s.x))) : 0;
+    for (const e of hull.engines || []) {
+      if (!e.enabled) continue;
+      let aft = mainAft, yc = num(e.Y) * S.beam, zc = num(e.Z) * S.height;
+      if (e.body) {
+        const b = hull.bodies.find((x) => x.id === e.body);
+        if (b && b.stations.length) {
+          const R = Axes.rotatorToMatrix(b.rot || {}), c = styleScalePoint(hull, [num(b.pos?.X), num(b.pos?.Y), num(b.pos?.Z)]);
+          const last = b.stations.reduce((m, s) => (num(s.x) < num(m.x) ? s : m), b.stations[0]);
+          const p = add(c, matApply(R, [num(last.x) * S.length, 0, num(last.z) * S.height]));
+          aft = p[0]; yc = p[1] + num(e.Y) * S.beam; zc = p[2] + num(e.Z) * S.height;
+        }
+      }
+      const W = num(e.width) * S.beam, H = num(e.height) * S.height, Ln = num(e.length) * S.length;
+      const box = (y) => ({ id: e.id, name: e.name, min: [aft - 1, y - W / 2, zc - H / 2], max: [aft + Ln, y + W / 2, zc + H / 2], aft, y, z: zc });
+      out.push(box(yc));
+      if (e.mirror && Math.abs(yc) > 1e-3) out.push(Object.assign(box(-yc), { twin: true }));
+    }
+    return out;
+  }
+  const engineBox = (hull) => engineBoxes(hull)[0] || null;
+  const inBox = (p, b, pad = 0) => p[0] >= b.min[0] - pad && p[0] <= b.max[0] + pad && p[1] >= b.min[1] - pad && p[1] <= b.max[1] + pad && p[2] >= b.min[2] - pad && p[2] <= b.max[2] + pad;
+  // Engine sockets: the first is EngineSocket (as the game's ShipClass expects), the rest EngineSocket_02, _03 ...
+  function engineSockets(hull) {
+    return engineBoxes(hull).map((b, i) => ({ Name: i === 0 ? "EngineSocket" : `EngineSocket_${String(i + 1).padStart(2, "0")}`, Location: { X: tidy(b.aft), Y: tidy(b.y), Z: tidy(b.z) }, Rotation: { Pitch: 0, Yaw: 0, Roll: 0 } }));
+  }
+  const engineSocket = (hull) => engineSockets(hull)[0] || null;
+
+  // Every face of the blockout before sockets are cut, with its plane: n (unit), frame, 2D outline, flatness.
+  function buildFaces(hull) {
+    const S = styleOf(hull);
+    const faces = loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" });
+    for (const f of faces) f.layer = "Structure";
+    for (const b of hull.bodies || []) faces.push(...bodyFaces(b, hull));
+    for (const p of hull.parts) faces.push(...partFaces(p, hull));
+    faces.forEach((f, i) => {
+      f.index = i;
+      const nn = newell(f.pts);
+      f.area = len(nn) / 2;
+      f.n = norm(nn);
+      f.c = centroid(f.pts);
+      f.frame = frameOf(f.n);
+      f.poly = f.pts.map((p) => to2(f.frame, f.c, p));
+      f.bend = Math.max(...f.pts.map((p) => Math.abs(dot(sub(p, f.c), f.n))));
+    });
+    return faces;
+  }
+  // The main hull's faces alone (tests, the station view).
+  const loftFaces = (hull) => loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: styleOf(hull).fullness, src: "hull" });
+
+  // ---------------------------------------------------------------- reference underlay (an OBJ, e.g. a converted EVE hull)
+  // parseOBJ: positions and triangles (polygons fanned). Only v and f lines are read.
+  function parseOBJ(text) {
+    const V = [], F = [];
+    for (const line of String(text).split(/\r?\n/)) {
+      if (line.startsWith("v ")) { const p = line.split(/\s+/); V.push(+p[1], +p[2], +p[3]); }
+      else if (line.startsWith("f ")) {
+        const ix = line.trim().split(/\s+/).slice(1).map((t) => { const k = parseInt(t, 10); return k < 0 ? V.length / 3 + k : k - 1; });
+        for (let i = 1; i + 1 < ix.length; i++) F.push(ix[0], ix[i], ix[i + 1]);
+      }
+    }
+    return { V: Float64Array.from(V), F: Uint32Array.from(F) };
+  }
+  // The reference's triangles in game space. ref: { scale, offset: {X,Y,Z}, yaw, flip, axes: "eve" | "game" }. EVE models
+  // are Y up, length along Z, in about metres: game X = EVE Z, Y = EVE X, Z = EVE Y, x 100 cm.
+  function refTris(obj, ref) {
+    const r = ref || {};
+    const s = num(r.scale, 1) * (r.axes === "game" ? 1 : 100), o = [num(r.offset?.X), num(r.offset?.Y), num(r.offset?.Z)];
+    const yaw = num(r.yaw) * D2R, cy = Math.cos(yaw), sy = Math.sin(yaw), flip = r.flip ? -1 : 1;
+    const P = new Float64Array(obj.V.length);
+    for (let i = 0; i < obj.V.length; i += 3) {
+      let x, y, z;
+      if (r.axes === "game") { x = obj.V[i]; y = obj.V[i + 1]; z = obj.V[i + 2]; }
+      else { x = obj.V[i + 2]; y = obj.V[i]; z = obj.V[i + 1]; }
+      x *= s * flip; y *= s * flip; z *= s;
+      P[i] = o[0] + x * cy - y * sy; P[i + 1] = o[1] + x * sy + y * cy; P[i + 2] = o[2] + z;
+    }
+    return { P, F: obj.F };
+  }
+  function refBounds(rt) {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < rt.P.length; i += 3) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], rt.P[i + a]); mx[a] = Math.max(mx[a], rt.P[i + a]); }
+    return { min: mn, max: mx };
+  }
+  // The reference cut at x: segments [[y, z], [y, z]] where triangles cross the plane.
+  function refSlice(rt, x) {
+    const segs = [], P = rt.P, F = rt.F;
+    for (let t = 0; t < F.length; t += 3) {
+      const ids = [F[t], F[t + 1], F[t + 2]], pts = ids.map((k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
+      const d = pts.map((p) => p[0] - x);
+      if ((d[0] > 0 && d[1] > 0 && d[2] > 0) || (d[0] < 0 && d[1] < 0 && d[2] < 0)) continue;
+      const hits = [];
+      for (let i = 0; i < 3; i++) {
+        const a = pts[i], b = pts[(i + 1) % 3], da = d[i], db = d[(i + 1) % 3];
+        if ((da <= 0 && db > 0) || (da > 0 && db <= 0)) { const u = da / (da - db); hits.push([a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]); }
+      }
+      if (hits.length === 2) segs.push(hits);
+    }
+    return segs;
+  }
+  // A station fitted to the reference at x: the slice's width, height and centre, and (profile) a custom profile from
+  // rays cast out from the centre on the starboard side, top to bottom, at the K/2 angles of a poly profile.
+  function fitStation(rt, x, K, opts = {}) {
+    const segs = refSlice(rt, x);
+    if (!segs.length) return null;
+    let ymax = 0, zmin = Infinity, zmax = -Infinity, ymin = Infinity, ymx = -Infinity;
+    for (const s of segs) for (const [y, z] of s) { ymax = Math.max(ymax, Math.abs(y)); zmin = Math.min(zmin, z); zmax = Math.max(zmax, z); ymin = Math.min(ymin, y); ymx = Math.max(ymx, y); }
+    const symmetric = opts.symmetric !== false;
+    const yc = symmetric ? 0 : (ymin + ymx) / 2;
+    const w = symmetric ? 2 * ymax : ymx - ymin, h = zmax - zmin, zc = (zmin + zmax) / 2;
+    const st = { x: Math.round(x), y: Math.round(yc), z: Math.round(zc), w: Math.round(w), h: Math.round(h), top: 1, bottom: 1, pitch: 0 };
+    if (opts.profile && w > 1 && h > 1) {
+      const m = K / 2, cast = (sign) => {
+        const out = [];
+        for (let j = 0; j < m; j++) {
+          const t = Math.PI / 2 - Math.PI / K - (j * 2 * Math.PI) / K; // same angles as polyHalf
+          const dir = [Math.cos(t) * sign * (w / 2), Math.sin(t) * (h / 2)];
+          const dl = Math.hypot(dir[0], dir[1]), d = [dir[0] / dl, dir[1] / dl];
+          let best = 0;
+          for (const [a, b] of segs) {
+            const e = [b[0] - a[0], b[1] - a[1]], den = d[0] * e[1] - d[1] * e[0];
+            if (Math.abs(den) < 1e-12) continue;
+            const ax = a[0] - yc, az = a[1] - zc;
+            const tt = (ax * e[1] - az * e[0]) / den, u = (ax * d[1] - az * d[0]) / den;
+            if (tt > 0 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.max(best, tt);
+          }
+          const py = (d[0] * best) * sign, pz = d[1] * best;
+          out.push([tidy(clamp(py / (w / 2), 0, 1), 3), tidy(clamp(pz / (h / 2), -1, 1), 3)]);
+        }
+        return out;
+      };
+      st.shape = "custom"; st.pts = cast(1);
+      if (!symmetric) st.ptsPort = cast(-1);
+    }
+    return st;
+  }
+  // n stations fitted along the reference, bow first, the ends inset by 3% of its length.
+  function fitStations(rt, n, K, opts = {}) {
+    const b = refBounds(rt), x0 = b.min[0], x1 = b.max[0], L = x1 - x0, inset = L * 0.03;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const x = x1 - inset - ((L - 2 * inset) * i) / Math.max(1, n - 1);
+      const s = fitStation(rt, x, K, opts);
+      if (s) out.push(Object.assign(newStation(s.x, s.w, s.h, s.z, s.shape || "poly"), s));
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- library pieces (the kitbash palette)
+  // A piece: parts and bodies in a frame whose origin sits on the hull and whose Z points out of it.
+  function makePiece(name, items) {
+    return { id: newId("pc"), name, parts: clone(items.parts || []), bodies: clone(items.bodies || []) };
+  }
+  // A piece's parts and bodies placed at point p on a surface with normal n (game space): copies with new ids, their
+  // positions and rotations turned so the piece's Z follows n (and its X the ship's X as near as it can).
+  function placePiece(hull, piece, p, n, opts = {}) {
+    const Z = norm(n);
+    let X = sub([1, 0, 0], mul(Z, Z[0]));
+    if (len(X) < 0.2) X = sub([0, 0, 1], mul(Z, Z[2]));
+    X = norm(X);
+    const Y = cross(Z, X);
+    const A = matCols(X, Y, Z);
+    const at = (q) => add(p, matApply(A, [num(q.X), num(q.Y), num(q.Z)]));
+    const V = (a) => ({ X: tidy(a[0]), Y: tidy(a[1]), Z: tidy(a[2]) });
+    const mirror = opts.mirror !== undefined ? opts.mirror : Math.abs(p[1]) > 1;
+    const group = opts.group || safeName(piece.name) + "_" + Math.random().toString(36).slice(2, 5);
+    const parts = (piece.parts || []).map((src) => {
+      const c = clone(src); c.id = newId("pt");
+      c.pos = V(at(c.pos || {}));
+      if (c.from) c.from = V(at(c.from));
+      if (c.to) c.to = V(at(c.to));
+      c.rot = rotatorOf(matMul(A, Axes.rotatorToMatrix(c.rot || {})));
+      c.mirror = mirror; c.group = group;
+      return c;
+    });
+    const bodies = (piece.bodies || []).map((src) => {
+      const c = clone(src); c.id = newId("bd");
+      for (const s of c.stations) s.id = newId("st");
+      c.pos = V(at(c.pos || {}));
+      c.rot = rotatorOf(matMul(A, Axes.rotatorToMatrix(c.rot || {})));
+      c.mirror = mirror;
+      return c;
+    });
+    hull.parts.push(...parts); hull.bodies.push(...bodies);
+    return { parts, bodies, group };
+  }
+  // Parts and bodies of the hull saved as a piece, moved so `origin` (game cm) is the piece's origin (no rotation).
+  function pieceFrom(hull, name, partIds, bodyIds, origin) {
+    const o = origin || [0, 0, 0];
+    const rel = (q) => ({ X: tidy(num(q.X) - o[0]), Y: tidy(num(q.Y) - o[1]), Z: tidy(num(q.Z) - o[2]) });
+    const parts = hull.parts.filter((x) => partIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); if (c.from) c.from = rel(c.from); if (c.to) c.to = rel(c.to); c.mirror = false; c.group = ""; return c; });
+    const bodies = hull.bodies.filter((x) => bodyIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); c.mirror = false; return c; });
+    return makePiece(name, { parts, bodies });
+  }
+  // The starter pieces (their own frames: origin on the hull, Z out of it).
+  function starterPieces() {
+    const P = (kind, o) => Object.assign(newPart(kind, { X: 0, Y: 0, Z: 0 }), o);
+    return [
+      makePiece("Engine nozzle", { parts: [P("cylinder", { name: "Nozzle", pos: { X: -60, Y: 0, Z: 50 }, size: { X: 120, Y: 70, Z: 70 }, radius2: 1.3, segments: 10, layer: "Detail" })] }),
+      makePiece("Turret barbette", { parts: [P("cylinder", { name: "Barbette", pos: { X: 0, Y: 0, Z: 20 }, rot: { Pitch: 90, Yaw: 0, Roll: 0 }, size: { X: 40, Y: 90, Z: 90 }, segments: 8, layer: "Detail" })] }),
+      makePiece("Cargo container", { parts: [P("box", { name: "Container", pos: { X: 0, Y: 0, Z: 45 }, size: { X: 240, Y: 90, Z: 90 }, layer: "Detail" })] }),
+      makePiece("Armour plate", { parts: [P("plate", { name: "Armour plate", pos: { X: 0, Y: 0, Z: 6 }, size: { X: 200, Y: 120, Z: 10 }, layer: "Detail" })] }),
+      makePiece("Fin", { parts: [P("curvedFin", { name: "Fin", pos: { X: 0, Y: 0, Z: 90 }, size: { X: 200, Y: 12, Z: 180 }, layer: "Detail" })] }),
+      makePiece("Truss segment", { parts: [
+        P("strut", { name: "Truss A", from: { X: -100, Y: 0, Z: 0 }, to: { X: 100, Y: 0, Z: 80 }, size: { X: 16, Y: 16, Z: 16 }, layer: "Greebles" }),
+        P("strut", { name: "Truss B", from: { X: 100, Y: 0, Z: 0 }, to: { X: -100, Y: 0, Z: 80 }, size: { X: 16, Y: 16, Z: 16 }, layer: "Greebles" }),
+        P("strut", { name: "Truss top", from: { X: -100, Y: 0, Z: 80 }, to: { X: 100, Y: 0, Z: 80 }, size: { X: 16, Y: 16, Z: 16 }, layer: "Greebles" }),
+      ] }),
+      makePiece("Ring frame", { parts: [P("ring", { name: "Ring frame", pos: { X: 0, Y: 0, Z: 0 }, size: { X: 40, Y: 400, Z: 30 }, arc: 200, segments: 12, layer: "Structure" })] }),
+      makePiece("Radiator fins", { parts: [P("plate", { name: "Radiator", pos: { X: 0, Y: 0, Z: 60 }, size: { X: 20, Y: 4, Z: 110 }, taperX: 1, taperY: 1, layer: "Greebles", array: { kind: "line", count: 6, step: { X: -40, Y: 0, Z: 0 } } })] }),
+    ];
+  }
+
+  // ---------------------------------------------------------------- triangle budget
+  function triBudget(hull, S) { const t = (S && S.triBudget) || TRI_BUDGET; return num(t[hull.class], num(t.Other, 3000)); }
+
+  // ---------------------------------------------------------------- ray casting
+  // Triangles in groups with bounding boxes, so a ray skips a whole part it misses.
+  function makeScene(faces) {
+    const groups = new Map();
+    for (const f of faces) {
+      const g = f.src === "hull" ? "hull" : f.key.replace(/:\d+m?$/, "") + (f.mirrored ? "m" : "");
+      if (!groups.has(g)) groups.set(g, []);
+      const tris = groups.get(g);
+      for (const t of triangulate(f.poly)) tris.push([f.pts[t[0]], f.pts[t[1]], f.pts[t[2]]]);
+    }
+    return [...groups.values()].map(toGroup);
+  }
+  function toGroup(tris) {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    const flat = new Float64Array(tris.length * 9);
+    tris.forEach((t, i) => t.forEach((p, k) => { for (let a = 0; a < 3; a++) { flat[i * 9 + k * 3 + a] = p[a]; mn[a] = Math.min(mn[a], p[a]); mx[a] = Math.max(mx[a], p[a]); } }));
+    return { flat, n: tris.length, mn, mx };
+  }
+  function rayBox(o, d, mn, mx, tmax) {
+    let t0 = 1e-6, t1 = tmax;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(d[a]) < 1e-12) { if (o[a] < mn[a] - 1e-6 || o[a] > mx[a] + 1e-6) return false; continue; }
+      let ta = (mn[a] - o[a]) / d[a], tb = (mx[a] - o[a]) / d[a];
+      if (ta > tb) { const t = ta; ta = tb; tb = t; }
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+      if (t0 > t1 + 1e-6) return false;
+    }
+    return true;
+  }
+  // Nearest hit distance along d (unit) from o, or Infinity. eps skips hits right at the start.
+  function rayHit(groups, o, d, tmax = Infinity, eps = 0.05) {
+    let best = tmax, hit = false;
+    for (const g of groups) {
+      if (!rayBox(o, d, g.mn, g.mx, best)) continue;
+      const f = g.flat;
+      for (let i = 0; i < g.n; i++) {
+        const b = i * 9;
+        const e1x = f[b + 3] - f[b], e1y = f[b + 4] - f[b + 1], e1z = f[b + 5] - f[b + 2];
+        const e2x = f[b + 6] - f[b], e2y = f[b + 7] - f[b + 1], e2z = f[b + 8] - f[b + 2];
+        const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-12) continue;
+        const inv = 1 / det;
+        const tx = o[0] - f[b], ty = o[1] - f[b + 1], tz = o[2] - f[b + 2];
+        const u = (tx * px + ty * py + tz * pz) * inv;
+        if (u < 0 || u > 1) continue;
+        const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+        const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+        if (v < 0 || u + v > 1) continue;
+        const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        if (t > eps && t < best) { best = t; hit = true; }
+      }
+    }
+    return hit ? best : Infinity;
+  }
+  const raySphere = (o, d, c, r) => { const oc = sub(o, c), b = dot(oc, d), q = dot(oc, oc) - r * r; if (q < 0) return true; const disc = b * b - q; return disc >= 0 && -b - Math.sqrt(disc) > 0; };
+  // Is p inside the closed shells (odd number of crossings along +Z and along +X agree)?
+  function inside(groups, p) {
+    let k = 0;
+    for (const d of [[0.0013, 0.0007, 1], [1, 0.0011, 0.0009]]) {
+      const dn = norm(d); let o = p, hits = 0, guard = 0;
+      for (;;) { const t = rayHit(groups, o, dn, Infinity, 1e-4); if (!Number.isFinite(t) || guard++ > 64) break; hits++; o = add(o, mul(dn, t + 1e-3)); }
+      if (hits % 2) k++;
+    }
+    return k === 2;
+  }
+
+  // ---------------------------------------------------------------- arcs
+  const mirrorArc = (a) => Object.assign({}, a, { yaw: -num(a.yaw), mirrored: true });
+  // An arc mirrors onto itself when its centre is on the centreline (forward, aft, dorsal, ventral).
+  const selfSymmetric = (a) => { const y = ((num(a.yaw) % 360) + 360) % 360; return Math.abs(Math.sin(y * D2R)) < 1e-6; };
+  // Coverage rays across the arc (yaw x pitch grid, weighted by cos pitch so the poles don't count extra).
+  function arcRays(a, step) {
+    const H = clamp(num(a.h, 90), 0, 360), Vs = clamp(num(a.v, 45), 0, 180);
+    const nh = H >= 360 ? clamp(Math.ceil(H / step), 4, 48) : clamp(Math.ceil(H / step) + 1, 1, 48);
+    const nv = clamp(Math.ceil(Vs / step) + 1, 1, 24);
+    const rays = [];
+    for (let i = 0; i < nh; i++) {
+      const yaw = num(a.yaw) + (nh === 1 ? 0 : H >= 360 ? (i * 360) / nh : -H / 2 + (H * i) / (nh - 1));
+      for (let j = 0; j < nv; j++) {
+        const pitch = clamp(num(a.pitch) + (nv === 1 ? 0 : -Vs / 2 + (Vs * j) / (nv - 1)), -90, 90);
+        rays.push({ d: dirFromYawPitch(yaw, pitch), w: Math.max(0.05, Math.cos(pitch * D2R)) });
+      }
+    }
+    const W = rays.reduce((s, r) => s + r.w, 0);
+    rays.forEach((r) => (r.w /= W));
+    return rays;
+  }
+  const arcCentre = (a) => dirFromYawPitch(num(a.yaw), num(a.pitch));
+
+  // ---------------------------------------------------------------- candidates
+  // Points on the faces, a sampleStep grid in each face's frame plus its centre, and centreline points on faces that
+  // span it. Each knows whether a flush socket of a given side fits there.
+  function candidates(faces, S) {
+    const step = Math.max(5, num(S.sampleStep, 40));
+    const out = [];
+    for (const f of faces) {
+      if (f.area < 1) continue;
+      const xs = f.poly.map((p) => p[0]), ys = f.poly.map((p) => p[1]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const nx = Math.min(40, Math.max(1, Math.floor((x1 - x0) / step))), ny = Math.min(40, Math.max(1, Math.floor((y1 - y0) / step)));
+      const pts = [[0, 0]];
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) pts.push([x0 + ((x1 - x0) * (i + 0.5)) / (nx + 1), y0 + ((y1 - y0) * (j + 0.5)) / (ny + 1)]);
+      // Centreline: where the face crosses y = 0, along u.
+      const fr = f.frame;
+      if (Math.abs(fr.v[1]) > 1e-3 && f.pts.some((p) => p[1] > 1) && f.pts.some((p) => p[1] < -1)) {
+        for (let i = 0; i <= nx; i++) {
+          const q0 = x0 + ((x1 - x0) * (i + 0.5)) / (nx + 1);
+          const base = from2(fr, f.c, [q0, 0]);
+          pts.push([q0, -base[1] / fr.v[1]]);
+        }
+      }
+      for (const q of pts) {
+        if (!pointInPoly(q, f.poly)) continue;
+        const p = from2(fr, f.c, q);
+        if (Math.abs(p[1]) < 0.5) p[1] = 0;
+        out.push({ face: f.index, p, q, n: f.n });
+      }
+    }
+    return out;
+  }
+  // Does a flush socket (side s plus rim) fit on face f at 2D point q?
+  function flushFits(f, q, s, S) {
+    if (f.bend > num(S.flatness, 0.04) * s + 0.5) return false;
+    const h = s / 2 + num(S.rim, 0.2) * s;
+    const sq = [[q[0] - h, q[1] - h], [q[0] + h, q[1] - h], [q[0] + h, q[1] + h], [q[0] - h, q[1] + h]];
+    if (!sq.every((c) => pointInPoly(c, f.poly))) return false;
+    if (f.poly.some((c) => c[0] > q[0] - h && c[0] < q[0] + h && c[1] > q[1] - h && c[1] < q[1] + h)) return false;
+    for (let i = 0; i < 4; i++) for (let k = 0; k < f.poly.length; k++) if (segCross(sq[i], sq[(i + 1) % 4], f.poly[k], f.poly[(k + 1) % f.poly.length])) return false;
+    return true;
+  }
+
+  // ---------------------------------------------------------------- the solver
+  // Places every arc's hardpoints: pins first, then arcs by priority (then size), each hardpoint at the candidate
+  // that sees the most of its arc, within the constraints (spacing, engine keep-out, socket depth). A spot with no
+  // face big and flat enough gets a raised platform (barbette) under the socket.
+  function solve(hull, S, faces, opts = {}) {
+    faces = faces || buildFaces(hull);
+    const groups = makeScene(faces);
+    const cands = candidates(faces, S);
+    const engs = engineBoxes(hull);
+    const placed = [], problems = [];
+    // An asymmetric hull has no mirror image to pair hardpoints across: each is placed on its own.
+    const symmetricHull = hull.symmetric !== false;
+    const obstacles = { spheres: [], groups: [] };
+    const bb = groups.reduce((b, g) => [Math.min(b[0], ...g.mn), Math.max(b[1], ...g.mx)], [Infinity, -Infinity]);
+    const reach = Math.max(1000, (bb[1] - bb[0]) * 3);
+
+    const frameAt = (c, s) => {
+      const f = faces[c.face];
+      const up = c.n;
+      const flush = flushFits(f, c.q, s, S);
+      return { up, flush };
+    };
+    // A hardpoint's socket axes: Z out of the surface, X toward the arc's centre in the socket plane.
+    const socketAxes = (up, arc) => {
+      let x = sub(arcCentre(arc), mul(up, dot(arcCentre(arc), up)));
+      if (len(x) < 0.15) x = sub([1, 0, 0], mul(up, up[0]));
+      if (len(x) < 0.15) x = sub([0, 0, 1], mul(up, up[2]));
+      x = norm(x);
+      return { X: x, Y: cross(up, x), Z: up };
+    };
+    // Static coverage: the fraction of the arc's rays (weighted) the hull and parts don't block, per ray.
+    const staticCache = new Map();
+    const staticRays = (c, arc, s, mode) => {
+      const key = c.face + ":" + c.p.join(",") + ":" + arc.yaw + ":" + arc.pitch + ":" + arc.h + ":" + arc.v + ":" + s + ":" + mode;
+      if (staticCache.has(key)) return staticCache.get(key);
+      const lift = mode === "platform" ? platformLift(s) : 0;
+      const o = add(c.p, mul(c.n, lift + num(S.turretHeight, 0.35) * s));
+      const rays = arcRays(arc, Math.max(3, num(S.rayStep, 15)));
+      const free = rays.map((r) => (dot(r.d, c.n) < -0.999 ? false : !Number.isFinite(rayHit(groups, o, r.d, reach))));
+      const v = { o, rays, free };
+      staticCache.set(key, v);
+      return v;
+    };
+    const platformLift = (s) => num(S.rim, 0.2) * s + 0.25 * s;
+    const coverage = (sr) => {
+      let c = 0;
+      sr.rays.forEach((r, i) => {
+        if (!sr.free[i]) return;
+        if (S.blockByHardpoints && obstacles.spheres.some((sp) => raySphere(sr.o, r.d, sp.c, sp.r))) return;
+        if (obstacles.groups.length && Number.isFinite(rayHit(obstacles.groups, sr.o, r.d, reach))) return;
+        c += r.w;
+      });
+      return c;
+    };
+    const depthOk = (c, s) => {
+      const d = num(S.socketDepth, 0.5) * s;
+      const t = rayHit(groups, add(c.p, mul(c.n, -0.01)), mul(c.n, -1), d * 1.25 + 2, 0.001);
+      return !Number.isFinite(t);
+    };
+    const spacingOk = (p, s) => placed.every((h) => {
+      const k = Math.SQRT2 * (1 + 2 * num(S.rim, 0.2));
+      return len(sub(p, h.pos)) >= (k * (s + h.side)) / 2 + num(S.spacing, 20);
+    });
+    const allowed = (c, s) => !engs.some((e) => inBox(c.p, e, s / 2)) && spacingOk(c.p, s);
+    // The best spot for one hardpoint, or null.
+    const evaluate = (c, arc, s) => {
+      if (dot(c.n, arcCentre(arc)) < Math.cos(num(S.maxTilt, 70) * D2R)) return null;
+      if (!allowed(c, s)) return null;
+      const fr = frameAt(c, s);
+      let mode = fr.flush && depthOk(c, s) ? "flush" : "platform";
+      const sr = staticRays(c, arc, s, mode);
+      const cov = coverage(sr);
+      return { c, mode, cov, score: cov - (mode === "platform" ? num(S.platformPenalty, 0.08) : 0), o: sr.o };
+    };
+    const commit = (best, arc, s, pinned) => {
+      const { c, mode } = best;
+      const ax = socketAxes(c.n, arc);
+      const lift = mode === "platform" ? platformLift(s) : 0;
+      const pos = add(c.p, mul(c.n, lift));
+      const h = { arcId: arc.id, arc: arc.name, mirrored: !!arc.mirrored, size: arc.size, type: arc.type, side: s, mode, face: c.face, q: c.q, base: c.p, pos, n: c.n, axes: ax, coverage: best.cov, pinned: !!pinned, turret: best.o };
+      if (mode === "platform") {
+        h.platform = platformShell(c.p, ax, s, S);
+        obstacles.groups.push(toGroup(h.platform.flatMap((f) => triangulate(f.pts.map((p) => to2(frameOf(norm(newell(f.pts))), centroid(f.pts), p))).map((t) => t.map((k) => f.pts[k])))));
+      }
+      obstacles.spheres.push({ c: best.o, r: num(S.turretRadius, 0.6) * s });
+      placed.push(h);
+      return h;
+    };
+    // Mirror twins: the candidate grid is symmetric (a mirrored face's frame mirrors too), so look them up by position.
+    const keyOf = (p) => Math.round(p[0]) + "," + Math.round(p[1]) + "," + Math.round(p[2]);
+    const byPos = new Map();
+    for (const k of cands) byPos.set(keyOf(k.p), k);
+    const twinOf = (c) => {
+      const mp = mirrorY(c.p), hit = byPos.get(keyOf(mp));
+      if (hit && len(sub(hit.p, mp)) < 1) return hit;
+      let best = null, bd = 1;
+      for (const k of cands) { const d = len(sub(k.p, mp)); if (d < bd) { bd = d; best = k; } }
+      return best;
+    };
+
+    const arcs = hull.arcs.filter((a) => a.enabled !== false && num(a.count, 0) > 0);
+    const counts = new Map(arcs.map((a) => [a.id, 0]));
+    const twinCounts = new Map(arcs.map((a) => [a.id, 0]));
+    const want = (a) => Math.max(0, Math.round(num(a.count, 1)));
+
+    // Pins: a spot the designer clicked, snapped onto the nearest face.
+    for (const pin of hull.pins || []) {
+      const arc = arcs.find((a) => a.id === pin.arcId);
+      if (!arc) continue;
+      const s = sideOf(S, arc.size);
+      const p = [num(pin.Location?.X), num(pin.Location?.Y), num(pin.Location?.Z)];
+      let bestC = null, bd = Infinity;
+      for (const f of faces) {
+        const dist = dot(sub(p, f.c), f.n);
+        const proj = sub(p, mul(f.n, dist));
+        const q = to2(f.frame, f.c, proj);
+        if (!pointInPoly(q, f.poly)) continue;
+        if (Math.abs(dist) < bd) { bd = Math.abs(dist); bestC = { face: f.index, p: proj, q, n: f.n }; }
+      }
+      if (!bestC || bd > 200) { problems.push({ arcId: arc.id, msg: `${arc.name}: a pinned hardpoint is off the hull.` }); continue; }
+      const fr = frameAt(bestC, s);
+      const mode = fr.flush && depthOk(bestC, s) ? "flush" : "platform";
+      const sr = staticRays(bestC, arc, s, mode);
+      commit({ c: bestC, mode, cov: coverage(sr), o: sr.o }, arc, s, true);
+      counts.set(arc.id, counts.get(arc.id) + 1);
+    }
+
+    const order = arcs.slice().sort((a, b) => num(b.priority) - num(a.priority) || SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
+    for (const arc of order) {
+      const s = sideOf(S, arc.size);
+      const self = selfSymmetric(arc);
+      while (counts.get(arc.id) < want(arc)) {
+        const left = want(arc) - counts.get(arc.id);
+        let best = null, bestTwin = null;
+        for (const c of cands) {
+          // Symmetry: a hardpoint on the centreline is its own mirror; one off it comes with its twin (for an arc
+          // on the centreline the twin counts toward the arc, so it needs two left to place).
+          const onCL = Math.abs(c.p[1]) < 0.5;
+          const pair = arc.mirror && !onCL && symmetricHull;
+          if (pair && self && left < 2) continue;
+          if (pair && Math.abs(c.p[1]) < s / 2) continue;
+          const e = evaluate(c, arc, s);
+          if (!e) continue;
+          if (best && e.score <= best.score + 1e-9) continue;
+          let tw = null;
+          if (pair) {
+            const tc = twinOf(c);
+            if (!tc) continue;
+            const ta = self ? arc : mirrorArc(arc);
+            // the twin must keep its distance from the first, too
+            if (len(sub(tc.p, c.p)) < Math.SQRT2 * (1 + 2 * num(S.rim, 0.2)) * s + num(S.spacing, 20)) continue;
+            tw = evaluate(tc, ta, s);
+            if (!tw) continue;
+            e.score = (e.score + tw.score) / 2;
+            if (best && e.score <= best.score + 1e-9) continue;
+          }
+          best = e; bestTwin = tw;
+        }
+        if (!best || best.cov < num(S.minCoverage, 0.25)) {
+          problems.push({ arcId: arc.id, msg: `${arc.name}: placed ${counts.get(arc.id)} of ${want(arc)}${best ? ` (the best spot left sees ${Math.round(best.cov * 100)}% of the arc)` : " (no spot faces the arc)"}.` });
+          break;
+        }
+        commit(best, arc, s);
+        counts.set(arc.id, counts.get(arc.id) + 1);
+        if (bestTwin) {
+          const ta = self ? arc : mirrorArc(arc);
+          commit(bestTwin, ta, s);
+          if (self) counts.set(arc.id, counts.get(arc.id) + 1); else twinCounts.set(arc.id, twinCounts.get(arc.id) + 1);
+        }
+      }
+    }
+    nameHardpoints(hull, placed);
+    return { hardpoints: placed, problems, faces, cands };
+  }
+  // Socket names: <Arc>_<Type><NN>, the type in the name like the game's sockets ("LMountMissile01"); a sided arc's
+  // mirror twin gets the other side's name (Port -> Starboard).
+  function nameHardpoints(hull, hps) {
+    const seen = new Map();
+    const swapSide = (n) => n.replace(/Port|Starboard|Left|Right/g, (m) => ({ Port: "Starboard", Starboard: "Port", Left: "Right", Right: "Left" })[m]);
+    for (const h of hps) {
+      let base = safeName(h.arc);
+      if (h.mirrored) { const sw = swapSide(base); base = sw !== base ? sw : base + "_Mirror"; }
+      base += "_" + typeShort(h.type);
+      const k = (seen.get(base) || 0) + 1; seen.set(base, k);
+      h.name = base + String(k).padStart(2, "0");
+      h.socket = { Name: h.name, Location: { X: tidy(h.pos[0]), Y: tidy(h.pos[1]), Z: tidy(h.pos[2]) }, Rotation: roundRot(Axes.axesToRotator(h.axes.X, h.axes.Y, h.axes.Z)) };
+    }
+  }
+  const roundRot = (r) => ({ Pitch: tidy(r.Pitch, 2), Yaw: tidy(r.Yaw, 2), Roll: tidy(r.Roll, 2) });
+
+  // Heatmap: every candidate's coverage of one arc (before other hardpoints), 0..1, or -1 where it can't go.
+  function heat(hull, S, arcId, faces) {
+    faces = faces || buildFaces(hull);
+    const arc = hull.arcs.find((a) => a.id === arcId);
+    if (!arc) return [];
+    const groups = makeScene(faces);
+    const cands = candidates(faces, S);
+    const s = sideOf(S, arc.size);
+    const engs = engineBoxes(hull);
+    const bb = groups.reduce((b, g) => [Math.min(b[0], ...g.mn), Math.max(b[1], ...g.mx)], [Infinity, -Infinity]);
+    const reach = Math.max(1000, (bb[1] - bb[0]) * 3);
+    const rays = arcRays(arc, Math.max(3, num(S.rayStep, 15)) * 1.5);
+    const cosT = Math.cos(num(S.maxTilt, 70) * D2R), ctr = arcCentre(arc);
+    return cands.map((c) => {
+      if (dot(c.n, ctr) < cosT || engs.some((e) => inBox(c.p, e, s / 2))) return { p: c.p, n: c.n, face: c.face, v: -1 };
+      const flush = flushFits(faces[c.face], c.q, s, S);
+      const o = add(c.p, mul(c.n, (flush ? 0 : num(S.rim, 0.2) * s + 0.25 * s) + num(S.turretHeight, 0.35) * s));
+      let v = 0;
+      for (const r of rays) if (!Number.isFinite(rayHit(groups, o, r.d, reach))) v += r.w;
+      return { p: c.p, n: c.n, face: c.face, v, flush };
+    });
+  }
+
+  // ---------------------------------------------------------------- the final mesh
+  // A raised platform (barbette) under a socket: a box, its top a rim wider than the socket, sunk into the hull.
+  function platformShell(base, ax, s, S) {
+    const h = s / 2 + num(S.rim, 0.2) * s, lift = num(S.rim, 0.2) * s + 0.25 * s, sink = 0.6 * s;
+    const corner = (a, b, up) => add(base, add(add(mul(ax.X, a * h), mul(ax.Y, b * h)), mul(ax.Z, up)));
+    const B = [corner(-1, -1, -sink), corner(1, -1, -sink), corner(1, 1, -sink), corner(-1, 1, -sink)];
+    const T = [corner(-1, -1, lift), corner(1, -1, lift), corner(1, 1, lift), corner(-1, 1, lift)];
+    const V = B.concat(T);
+    const quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    return orientShell(quads.map((q, i) => ({ pts: q.map((k) => V[k]), src: "platform", key: "pl" + i, top: i === 1 })));
+  }
+  // Triangles of the finished blockout: faces with their socket holes, socket walls and floors, platforms.
+  // Each triangle: { a, b, c (game cm), n, kind: "hull" | "part" | "platform" | "socket", face }.
+  function buildMesh(hull, S, faces, hardpoints) {
+    const tris = [];
+    const holes = new Map();
+    const push = (a, b, c, n, kind, face) => tris.push({ a, b, c, n, kind, face });
+    const polyTris = (pts, fr, o, holeSqs, kind, face) => {
+      const outer = pts.map((p) => to2(fr, o, p));
+      const hs = holeSqs.map((sq) => sq.map((p) => to2(fr, o, p)));
+      const all = pts.concat(...holeSqs);
+      for (const t of triangulate(outer, hs)) push(all[t[0]], all[t[1]], all[t[2]], fr.n, kind, face);
+    };
+    const socketSquare = (h) => { const r = h.side / 2; return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => add(h.pos, add(mul(h.axes.X, a * r), mul(h.axes.Y, b * r)))); };
+    const cut = (h, sq) => {
+      const d = Math.min(num(S.socketDepth, 0.5) * h.side, h.mode === "platform" ? 0.25 * h.side + num(S.rim, 0.2) * h.side + 0.5 * h.side : Infinity);
+      const down = sq.map((p) => sub(p, mul(h.axes.Z, d)));
+      // walls face the socket's axis (seen from the opening)
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4, wall = [sq[j], sq[i], down[i], down[j]];
+        const mid = mul(add(sq[i], sq[j]), 0.5), n = norm(sub(h.pos, mid));
+        push(wall[0], wall[1], wall[2], n, "socket", -1); push(wall[0], wall[2], wall[3], n, "socket", -1);
+      }
+      push(down[0], down[1], down[2], h.axes.Z, "socket", -1); push(down[0], down[2], down[3], h.axes.Z, "socket", -1);
+    };
+    for (const h of hardpoints) {
+      if (h.mode !== "flush") continue;
+      if (!holes.has(h.face)) holes.set(h.face, []);
+      holes.get(h.face).push(h);
+    }
+    for (const f of faces) {
+      const hs = (holes.get(f.index) || []).map((h) => {
+        // the hole lies on the face's own plane
+        return socketSquare(h).map((p) => sub(p, mul(f.n, dot(sub(p, f.c), f.n))));
+      });
+      polyTris(f.pts, f.frame, f.c, hs, f.src, f.index);
+    }
+    for (const h of hardpoints) {
+      if (h.mode === "platform") {
+        for (const pf of h.platform) {
+          const n = norm(newell(pf.pts)), fr = frameOf(n), c = centroid(pf.pts);
+          polyTris(pf.pts, fr, c, pf.top ? [socketSquare(h)] : [], "platform", -1);
+        }
+      }
+      cut(h, socketSquare(h));
+    }
+    // Every triangle's winding matches its normal.
+    for (const t of tris) { const nn = cross(sub(t.b, t.a), sub(t.c, t.a)); if (dot(nn, t.n) < 0) { const x = t.b; t.b = t.c; t.c = x; } }
+    return tris;
+  }
+
+  // Everything for one hull: faces, hardpoints, triangles, the sockets for the game.
+  function build(hull, S) {
+    const faces = buildFaces(hull);
+    const r = solve(hull, S, faces);
+    const tris = buildMesh(hull, S, faces, r.hardpoints);
+    const engines = engineSockets(hull);
+    const eng = engines[0] || null;
+    const sockets = r.hardpoints.map((h) => h.socket).concat(engines);
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const t of tris) for (const p of [t.a, t.b, t.c]) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], p[a]); mx[a] = Math.max(mx[a], p[a]); }
+    const bounds = tris.length ? { min: mn, max: mx } : { min: [0, 0, 0], max: [0, 0, 0] };
+    const shells = new Set(faces.map((f) => (f.src === "hull" ? "hull" : f.src === "body" ? f.key.split(":")[0] + (f.mirrored ? "m" : "") : f.key.replace(/:[^:]*$/, "")))).size;
+    return { faces, hardpoints: r.hardpoints, problems: r.problems, tris, sockets, engine: eng, engines, engineBox: engineBox(hull), engineBoxes: engineBoxes(hull), bounds, shells, budget: triBudget(hull, S) };
+  }
+
+  // The game's hardpoints for these sockets (DEData::Ship_Weapon_Hardpoint).
+  function gameHardpoints(hps) {
+    return hps.map((h) => ({ HardpointName: h.name, SocketName: h.name, HardpointType: h.type, MaxWeaponSize: h.size, DefaultWeaponClass: "" }));
+  }
+  // The hull's bounds as the game's MeshBoundsOrigin / MeshBoundsExtent (centre, half size; cm).
+  function boundsOf(b) {
+    const v = (a) => ({ X: tidy(a[0]), Y: tidy(a[1]), Z: tidy(a[2]) });
+    const o = [0, 1, 2].map((a) => (b.bounds.min[a] + b.bounds.max[a]) / 2), e = [0, 1, 2].map((a) => (b.bounds.max[a] - b.bounds.min[a]) / 2);
+    return { MeshBoundsOrigin: v(o), MeshBoundsExtent: v(e) };
+  }
+  // Everything a DE::ShipClass needs from the blockout.
+  function shipData(hull, b) {
+    return Object.assign({ Sockets: b.sockets, WeaponHardpoints: gameHardpoints(b.hardpoints), EngineSocketName: b.engine ? b.engine.Name : null }, boundsOf(b));
+  }
+  function sidecar(hull, b, S) {
+    return {
+      format: FORMAT + "-sockets", version: VERSION, hull: hull.name,
+      units: "cm; X forward, Y right, Z up (Unreal / DE::ShipClass)",
+      Sockets: b.sockets, WeaponHardpoints: gameHardpoints(b.hardpoints), ...boundsOf(b),
+      arcs: b.hardpoints.map((h) => ({ socket: h.name, arc: h.arc, size: h.size, side: h.side, type: h.type, mode: h.mode, coverage: tidy(h.coverage, 3), ...arcInfo(hull, h) })),
+    };
+  }
+  function arcInfo(hull, h) {
+    const a = hull.arcs.find((x) => x.id === h.arcId) || {};
+    return { yaw: h.mirrored ? -num(a.yaw) : num(a.yaw), pitch: num(a.pitch), h: num(a.h), v: num(a.v) };
+  }
+
+  // ---------------------------------------------------------------- GLB
+  // glTF is metres, Y up, right-handed: three space / 100. The hull is one node (two primitives: hull, sockets); each
+  // socket is a child node (an empty) whose transform is the socket's and whose extras carry the game's socket, the
+  // hardpoint and its arc. The Ship Designer reads glTF at scale 100, no rotation, so the model lands in place.
+  function toGLB(hull, b, S) {
+    const groups = { hull: [], socket: [] };
+    for (const t of b.tris) (t.kind === "socket" ? groups.socket : groups.hull).push(t);
+    const chunks = [];
+    let byteLen = 0;
+    const views = [], accessors = [];
+    const addView = (arr, target) => {
+      const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+      const pad = (4 - (byteLen % 4)) % 4; if (pad) { chunks.push(new Uint8Array(pad)); byteLen += pad; }
+      views.push({ buffer: 0, byteOffset: byteLen, byteLength: bytes.length, target });
+      chunks.push(bytes); byteLen += bytes.length;
+      return views.length - 1;
+    };
+    const g2t = (p) => [p[0] / 100, p[2] / 100, p[1] / 100];
+    const prims = [];
+    const materials = [
+      { name: "Hull", pbrMetallicRoughness: { baseColorFactor: [0.56, 0.58, 0.62, 1], metallicFactor: 0.4, roughnessFactor: 0.65 } },
+      { name: "Socket", pbrMetallicRoughness: { baseColorFactor: [0.16, 0.17, 0.19, 1], metallicFactor: 0.2, roughnessFactor: 0.8 } },
+    ];
+    [["hull", 0], ["socket", 1]].forEach(([k, mat]) => {
+      const T = groups[k];
+      if (!T.length) return;
+      const pos = new Float32Array(T.length * 9), nrm = new Float32Array(T.length * 9);
+      const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      T.forEach((t, i) => {
+        const n = [t.n[0], t.n[2], t.n[1]];
+        [t.a, t.c, t.b].forEach((p, k2) => { // reversed: the axis swap is a mirror
+          const q = g2t(p);
+          for (let a = 0; a < 3; a++) { pos[i * 9 + k2 * 3 + a] = q[a]; nrm[i * 9 + k2 * 3 + a] = n[a]; }
+        });
+      });
+      for (let i = 0; i < pos.length; i++) { const a = i % 3; mn[a] = Math.min(mn[a], pos[i]); mx[a] = Math.max(mx[a], pos[i]); }
+      const pv = addView(pos, 34962), nv = addView(nrm, 34962);
+      accessors.push({ bufferView: pv, componentType: 5126, count: T.length * 3, type: "VEC3", min: mn, max: mx });
+      accessors.push({ bufferView: nv, componentType: 5126, count: T.length * 3, type: "VEC3" });
+      prims.push({ attributes: { POSITION: accessors.length - 2, NORMAL: accessors.length - 1 }, material: mat, mode: 4 });
+    });
+    const nodes = [{ name: safeName(hull.name), mesh: 0, children: [] }];
+    const socketNode = (sock, extras) => {
+      const m = Axes.swap(Axes.rotatorToMatrix(sock.Rotation));
+      nodes.push({ name: sock.Name, translation: g2t([sock.Location.X, sock.Location.Y, sock.Location.Z]), rotation: quatFromMatrix(m), extras });
+      nodes[0].children.push(nodes.length - 1);
+    };
+    for (const h of b.hardpoints) socketNode(h.socket, { de_socket: h.socket, de_hardpoint: { type: h.type, size: h.size, side_cm: h.side, mode: h.mode, coverage: tidy(h.coverage, 3), arc: Object.assign({ name: h.arc }, arcInfo(hull, h)) } });
+    (b.engines || (b.engine ? [b.engine] : [])).forEach((es, i) => { const bx = (b.engineBoxes || [])[i] || (i === 0 ? b.engineBox : null); socketNode(es, { de_socket: es, de_engine: { keepOut: bx ? { min: bx.min, max: bx.max } : null } }); });
+    if (!nodes[0].children.length) delete nodes[0].children;
+    const json = {
+      asset: { version: "2.0", generator: "Derelict Empires Hull Blockout" },
+      scene: 0, scenes: [{ name: safeName(hull.name), nodes: [0] }], nodes,
+      meshes: [{ name: safeName(hull.name), primitives: prims }], materials, accessors, bufferViews: views,
+      buffers: [{ byteLength: byteLen }],
+      // Everything in one file: the ship data (sockets, hardpoints, bounds, arcs) and the blockout itself (the hull and
+      // the project settings it was solved with), so the tool can open the hull again from the GLB alone.
+      extras: {
+        de_ship: Object.assign(shipData(hull, b), { arcs: sidecar(hull, b, S).arcs }),
+        de_hull_blockout: { format: FORMAT, version: VERSION, hull: clone(hull), settings: clone(S) },
+      },
+    };
+    const jraw = new TextEncoder().encode(JSON.stringify(json));
+    const jlen = jraw.length + ((4 - (jraw.length % 4)) % 4), blen = byteLen + ((4 - (byteLen % 4)) % 4);
+    const out = new Uint8Array(12 + 8 + jlen + 8 + blen);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+    dv.setUint32(12, jlen, true); dv.setUint32(16, 0x4e4f534a, true);
+    out.set(jraw, 20); out.fill(0x20, 20 + jraw.length, 20 + jlen);
+    dv.setUint32(20 + jlen, blen, true); dv.setUint32(24 + jlen, 0x004e4942, true);
+    let off = 28 + jlen;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+  // Read a GLB's JSON and binary chunks (tests, and checking an export).
+  function readGLB(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB");
+    const jl = dv.getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(u8.subarray(20, 20 + jl)));
+    const bl = dv.getUint32(20 + jl, true);
+    return { json, bin: u8.subarray(28 + jl, 28 + jl + bl) };
+  }
+
+  // A hull back from a GLB this tool exported: { hull, settings } (null if the GLB isn't one of ours).
+  function fromGLB(bytes) {
+    const { json } = readGLB(bytes);
+    const d = json.extras && json.extras.de_hull_blockout;
+    if (!d || !d.hull || d.format !== FORMAT) return null;
+    const P = load(JSON.stringify({ format: FORMAT, version: VERSION, settings: d.settings, hulls: [d.hull] }));
+    return { hull: P.hulls[0], settings: P.settings };
+  }
+
+  // Neighbouring station rings that cross (a hull folded inside out): each ring's points must lie aft of the ring before
+  // it, measured along the two sections' mean facing.
+  function crossings(hull) {
+    const msgs = [];
+    const rings = stationRings(hull);
+    const check = (list, label) => {
+      for (let i = 0; i + 1 < list.length; i++) {
+        const A = list[i], B = list[i + 1];
+        const nA = facing(A), nB = facing(B), n = norm(add(nA, nB));
+        if (len(n) < 1e-6) continue;
+        const bad = A.ring.some((p, j) => { const q = B.ring[j]; return q && len(sub(q, p)) > 1e-3 && dot(sub(q, p), n) > 1e-3; });
+        if (bad) msgs.push(`${label}stations ${i + 1} and ${i + 2} cross (the hull folds over there).`);
+      }
+    };
+    const facing = (r) => { const P = num(r.station.pitch) * D2R; const f = [Math.cos(P), 0, Math.sin(P)]; return r.rot ? matApply(r.rot, f) : f; };
+    check(rings.filter((r) => r.owner === null), "");
+    for (const b of hull.bodies || []) check(rings.filter((r) => r.owner === b.id), `body ${b.name}: `);
+    return msgs;
+  }
+  // Validation of a project (the status bar).
+  function validate(P, builds) {
+    const out = [];
+    for (const h of P.hulls) {
+      if (h.stations.length < 2) out.push({ level: "error", hull: h.id, msg: `${h.name}: needs at least two stations.` });
+      for (const msg of crossings(h)) out.push({ level: "warn", hull: h.id, msg: `${h.name}: ${msg}` });
+      for (const bd of h.bodies || []) if (bd.stations.length < 2) out.push({ level: "error", hull: h.id, msg: `${h.name}: body ${bd.name} needs at least two stations.` });
+      const b0 = builds && builds.get(h.id);
+      if (b0 && b0.tris && b0.budget && b0.tris.length > 2 * b0.budget) out.push({ level: "warn", hull: h.id, msg: `${h.name}: ${b0.tris.length} triangles, over twice the ${h.class} target (${b0.budget}).` });
+      const b = builds && builds.get(h.id);
+      if (b) for (const p of b.problems) out.push({ level: "warn", hull: h.id, arc: p.arcId, msg: p.msg });
+      const names = new Set();
+      for (const a of h.arcs) { if (names.has(a.name)) out.push({ level: "warn", hull: h.id, arc: a.id, msg: `${h.name}: two arcs named ${a.name}.` }); names.add(a.name); }
+    }
+    return out;
+  }
+
+  const Geom = {
+    FORMAT, VERSION, SIZES, SIZE_SHORT, TYPES, DIRECTIONS, Axes, quatFromMatrix,
+    add, sub, mul, dot, cross, len, norm, newell, triangulate, pointInPoly, area2, dirFromYawPitch, tidy, clone, num,
+    defaultSettings, newProject, newHull, newStation, newPart, newArc, newId, load, save, duplicateHull, uniqueName, sideOf,
+    halfProfile, portHalf, ring, profileCoords, loftFaces, loftStations, partFaces, partLocal, bodyFaces, buildFaces, engineBox, engineBoxes, engineSocket, engineSockets, makeScene, rayHit, inside,
+    CLASSES, TRI_BUDGET, LAYERS, PART_KINDS, STYLE_NEUTRAL, STYLE_RANGE, newBody, newEngine, upgradeHull, styleOf, effectiveStations, styleScalePoint, keelShift,
+    spinePitches, bakeStyle, variations, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
+    parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece, placePiece, pieceFrom, starterPieces, triBudget,
+    matMul, matT, matCols, rotatorOf, matApply,
+    arcRays, arcCentre, selfSymmetric, candidates, flushFits, solve, heat, buildMesh, build, platformShell,
+    gameHardpoints, sidecar, shipData, boundsOf, toGLB, readGLB, fromGLB, validate, safeName,
+  };
+  root.Geom = Geom;
+  if (typeof module !== "undefined" && module.exports) module.exports = Geom;
+})(typeof window !== "undefined" ? window : globalThis);

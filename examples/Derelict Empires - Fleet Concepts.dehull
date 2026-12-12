@@ -1,0 +1,2788 @@
+{
+  "format": "de-hull-blockout",
+  "version": 2,
+  "settings": {
+    "gridUnit": 40,
+    "sizeUnits": {
+      "Small_Weapon": 1,
+      "Medium_Weapon": 2,
+      "Large_Weapon": 4,
+      "Huge_Weapon": 8
+    },
+    "socketDepth": 0.5,
+    "rim": 0.2,
+    "spacing": 20,
+    "maxTilt": 70,
+    "flatness": 0.04,
+    "sampleStep": 40,
+    "rayStep": 15,
+    "minCoverage": 0.25,
+    "platformPenalty": 0.08,
+    "turretHeight": 0.35,
+    "turretRadius": 0.6,
+    "blockByHardpoints": true,
+    "autoSolve": true,
+    "triBudget": {
+      "Frigate": 1000,
+      "Destroyer": 2000,
+      "Cruiser": 2500,
+      "Battlecruiser": 3600,
+      "Battleship": 4000,
+      "Industrial": 2000,
+      "Carrier": 12000,
+      "Dreadnought": 6000,
+      "Titan": 15000,
+      "Other": 3000
+    }
+  },
+  "hulls": [
+    {
+      "id": "hulljjggl8s",
+      "name": "Diktat Bastion Cruiser",
+      "sides": 8,
+      "notes": "Magino Diktat. Estoc-pattern bastion cruiser: box sections, blunt ram, stepped citadel, casemates, refit armour plates.",
+      "class": "Cruiser",
+      "symmetric": true,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "stvoqd4wp",
+          "x": 1800,
+          "z": -40,
+          "y": 0,
+          "w": 360,
+          "h": 300,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stbht11jv",
+          "x": 1480,
+          "z": 0,
+          "y": 0,
+          "w": 720,
+          "h": 540,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stoiyjo5l",
+          "x": 900,
+          "z": 20,
+          "y": 0,
+          "w": 900,
+          "h": 640,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stzlpv4k2",
+          "x": 0,
+          "z": 30,
+          "y": 0,
+          "w": 980,
+          "h": 700,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stlbtv41b",
+          "x": -900,
+          "z": 30,
+          "y": 0,
+          "w": 960,
+          "h": 680,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "st1bhf346",
+          "x": -1500,
+          "z": 10,
+          "y": 0,
+          "w": 860,
+          "h": 600,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "st4qtdu44",
+          "x": -1800,
+          "z": 0,
+          "y": 0,
+          "w": 760,
+          "h": 520,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": 0.35,
+        "pinchTop": 0.22,
+        "pinchBottom": 0
+      },
+      "bodies": [],
+      "parts": [
+        {
+          "id": "pt7th0n0b",
+          "name": "Citadel",
+          "kind": "block",
+          "pos": {
+            "X": -300,
+            "Y": 0,
+            "Z": 470
+          },
+          "size": {
+            "X": 1100,
+            "Y": 560,
+            "Z": 240
+          },
+          "taperX": 0.82,
+          "taperY": 0.72,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "Citadel"
+        },
+        {
+          "id": "pt742d736",
+          "name": "Citadel tier 2",
+          "kind": "block",
+          "pos": {
+            "X": -480,
+            "Y": 0,
+            "Z": 680
+          },
+          "size": {
+            "X": 620,
+            "Y": 380,
+            "Z": 200
+          },
+          "taperX": 0.75,
+          "taperY": 0.7,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "Citadel"
+        },
+        {
+          "id": "ptto72kw2",
+          "name": "Bridge tower",
+          "kind": "block",
+          "pos": {
+            "X": -600,
+            "Y": 0,
+            "Z": 860
+          },
+          "size": {
+            "X": 240,
+            "Y": 200,
+            "Z": 200
+          },
+          "taperX": 0.6,
+          "taperY": 0.6,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "Citadel"
+        },
+        {
+          "id": "pt698w7lc",
+          "name": "Casemate",
+          "kind": "sponson",
+          "pos": {
+            "X": 250,
+            "Y": 540,
+            "Z": -60
+          },
+          "size": {
+            "X": 700,
+            "Y": 180,
+            "Z": 260
+          },
+          "taperX": 0.9,
+          "taperY": 0.85,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptxcp1pe7",
+          "name": "Refit plates",
+          "kind": "plate",
+          "pos": {
+            "X": 1150,
+            "Y": 505,
+            "Z": 120
+          },
+          "size": {
+            "X": 320,
+            "Y": 280,
+            "Z": 22
+          },
+          "taperX": 0.95,
+          "taperY": 0.95,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 90
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "array": {
+            "kind": "line",
+            "count": 6,
+            "step": {
+              "X": -420,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptkdmetjp",
+          "name": "Keel",
+          "kind": "fin",
+          "pos": {
+            "X": -250,
+            "Y": 0,
+            "Z": -420
+          },
+          "size": {
+            "X": 1500,
+            "Y": 60,
+            "Z": 180
+          },
+          "taperX": 0.55,
+          "taperY": 1,
+          "sweep": 250,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 180
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptf4ucfh2",
+          "name": "Sensor mast",
+          "kind": "cylinder",
+          "pos": {
+            "X": -600,
+            "Y": 0,
+            "Z": 1060
+          },
+          "size": {
+            "X": 220,
+            "Y": 40,
+            "Z": 40
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 90,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "Citadel",
+          "radius2": 0.4,
+          "segments": 6
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arccj0cs3w",
+          "name": "Spinal",
+          "dir": "Forward",
+          "yaw": 0,
+          "pitch": 0,
+          "h": 15,
+          "v": 15,
+          "size": "Large_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 1,
+          "priority": 3,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arck5ivgu7",
+          "name": "DorsalBattery",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Large_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 2,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arcy95fczv",
+          "name": "BroadsidePort",
+          "dir": "Port",
+          "yaw": -90,
+          "pitch": 0,
+          "h": 150,
+          "v": 70,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 1,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arcl4zixtd",
+          "name": "VentralDefence",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 2,
+          "priority": 0,
+          "mirror": true,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "en34p1f50",
+          "name": "Main",
+          "enabled": true,
+          "body": null,
+          "Y": 0,
+          "Z": 0,
+          "length": 160,
+          "width": 380,
+          "height": 340,
+          "mirror": false
+        },
+        {
+          "id": "en7h6bsx9",
+          "name": "Flank",
+          "enabled": true,
+          "body": null,
+          "Y": 330,
+          "Z": -150,
+          "length": 140,
+          "width": 200,
+          "height": 160,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    },
+    {
+      "id": "hullg0igme9",
+      "name": "Praefect Lancet",
+      "sides": 6,
+      "notes": "Magino Diktat. Praefect Corps frigate: needle hull, hooked imperial prow, banner sail, swept vanes.",
+      "class": "Frigate",
+      "symmetric": true,
+      "followSpine": true,
+      "stations": [
+        {
+          "id": "st63pwryt",
+          "x": 800,
+          "z": -40,
+          "y": 0,
+          "w": 130,
+          "h": 120,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stjp390f8",
+          "x": 680,
+          "z": -10,
+          "y": 0,
+          "w": 170,
+          "h": 160,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stivth4wr",
+          "x": 360,
+          "z": 0,
+          "y": 0,
+          "w": 230,
+          "h": 210,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stqhe85aj",
+          "x": 0,
+          "z": 10,
+          "y": 0,
+          "w": 280,
+          "h": 240,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stbpvdjkw",
+          "x": -400,
+          "z": 10,
+          "y": 0,
+          "w": 300,
+          "h": 240,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stpqkqvdm",
+          "x": -740,
+          "z": 0,
+          "y": 0,
+          "w": 260,
+          "h": 200,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0.75,
+        "sag": 0,
+        "fullness": 0,
+        "pinchTop": 0,
+        "pinchBottom": 0.35
+      },
+      "bodies": [],
+      "parts": [
+        {
+          "id": "ptcc52mot",
+          "name": "Banner sail",
+          "kind": "curvedFin",
+          "pos": {
+            "X": -380,
+            "Y": 0,
+            "Z": 230
+          },
+          "size": {
+            "X": 420,
+            "Y": 18,
+            "Z": 280
+          },
+          "taperX": 0.35,
+          "taperY": 1,
+          "sweep": -160,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "bend": 40,
+          "segments": 6
+        },
+        {
+          "id": "ptuiq8lgy",
+          "name": "Vane",
+          "kind": "plate",
+          "pos": {
+            "X": -330,
+            "Y": 230,
+            "Z": -10
+          },
+          "size": {
+            "X": 380,
+            "Y": 240,
+            "Z": 24
+          },
+          "taperX": 0.4,
+          "taperY": 0.9,
+          "sweep": -150,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": -12
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arcjqd3rew",
+          "name": "Spinal",
+          "dir": "Forward",
+          "yaw": 0,
+          "pitch": 0,
+          "h": 15,
+          "v": 15,
+          "size": "Medium_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 1,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc7ufvxgm",
+          "name": "DorsalTurret",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 1,
+          "mirror": false,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "ensegdn2j",
+          "name": "Main",
+          "enabled": true,
+          "body": null,
+          "Y": 0,
+          "Z": 0,
+          "length": 120,
+          "width": 220,
+          "height": 170,
+          "mirror": false
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    },
+    {
+      "id": "hullvtdmxhr",
+      "name": "Commons Convoy Escort",
+      "sides": 8,
+      "notes": "House of Commons. Convoy escort on a civilian container frame: spine, cargo racks, bow module, pylons, twin booms.",
+      "class": "Destroyer",
+      "symmetric": true,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "stmrf11gq",
+          "x": 1300,
+          "z": 0,
+          "y": 0,
+          "w": 300,
+          "h": 260,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "st4mqte4t",
+          "x": 1170,
+          "z": 0,
+          "y": 0,
+          "w": 440,
+          "h": 380,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stiig9ruv",
+          "x": 720,
+          "z": 0,
+          "y": 0,
+          "w": 440,
+          "h": 380,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stform3gf",
+          "x": 640,
+          "z": 0,
+          "y": 0,
+          "w": 200,
+          "h": 200,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "st5xx61so",
+          "x": -880,
+          "z": 0,
+          "y": 0,
+          "w": 200,
+          "h": 200,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stpxhuwz0",
+          "x": -960,
+          "z": 0,
+          "y": 0,
+          "w": 400,
+          "h": 360,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "st5j7oc5a",
+          "x": -1300,
+          "z": 0,
+          "y": 0,
+          "w": 400,
+          "h": 360,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": 0,
+        "pinchTop": 0,
+        "pinchBottom": 0
+      },
+      "bodies": [
+        {
+          "id": "bd6s14imn",
+          "name": "Engine boom",
+          "kind": "boom",
+          "sides": 8,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -700,
+            "Y": 380,
+            "Z": -60
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "st4o04vp2",
+              "x": 420,
+              "z": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st756ftgz",
+              "x": 330,
+              "z": 0,
+              "y": 0,
+              "w": 90,
+              "h": 90,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "sticmus64",
+              "x": -420,
+              "z": 0,
+              "y": 0,
+              "w": 90,
+              "h": 90,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stqt8n4o9",
+              "x": -480,
+              "z": 0,
+              "y": 0,
+              "w": 130,
+              "h": 130,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "ptaiqfz4b",
+          "name": "Command deck",
+          "kind": "block",
+          "pos": {
+            "X": 940,
+            "Y": 0,
+            "Z": 250
+          },
+          "size": {
+            "X": 380,
+            "Y": 280,
+            "Z": 130
+          },
+          "taperX": 0.7,
+          "taperY": 0.8,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptqeb75dp",
+          "name": "Container (top)",
+          "kind": "box",
+          "pos": {
+            "X": 430,
+            "Y": 0,
+            "Z": 175
+          },
+          "size": {
+            "X": 260,
+            "Y": 150,
+            "Z": 150
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": "Cargo rack",
+          "array": {
+            "kind": "line",
+            "count": 5,
+            "step": {
+              "X": -290,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptv7vr1pa",
+          "name": "Container (side)",
+          "kind": "box",
+          "pos": {
+            "X": 430,
+            "Y": 175,
+            "Z": 0
+          },
+          "size": {
+            "X": 260,
+            "Y": 150,
+            "Z": 150
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "Cargo rack",
+          "array": {
+            "kind": "line",
+            "count": 5,
+            "step": {
+              "X": -290,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pt1lyesvr",
+          "name": "Pylon fore",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 40,
+            "Y": 50,
+            "Z": 50
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": -450,
+            "Y": 100,
+            "Z": 0
+          },
+          "to": {
+            "X": -450,
+            "Y": 330,
+            "Z": -60
+          },
+          "segments": 4
+        },
+        {
+          "id": "pt4a79ykh",
+          "name": "Pylon aft",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 40,
+            "Y": 50,
+            "Z": 50
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": -1000,
+            "Y": 200,
+            "Z": 0
+          },
+          "to": {
+            "X": -900,
+            "Y": 330,
+            "Z": -60
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptha1vcwi",
+          "name": "Radiator",
+          "kind": "plate",
+          "pos": {
+            "X": -1130,
+            "Y": 0,
+            "Z": 230
+          },
+          "size": {
+            "X": 20,
+            "Y": 6,
+            "Z": 120
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "array": {
+            "kind": "line",
+            "count": 5,
+            "step": {
+              "X": -40,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arc71lhra1",
+          "name": "DorsalTurret",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 1,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arcqar3aa1",
+          "name": "BowGun",
+          "dir": "Forward",
+          "yaw": 0,
+          "pitch": 0,
+          "h": 40,
+          "v": 30,
+          "size": "Small_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 1,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc0859tbq",
+          "name": "PointDefencePort",
+          "dir": "Port",
+          "yaw": -90,
+          "pitch": 0,
+          "h": 140,
+          "v": 80,
+          "size": "Small_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 1,
+          "priority": 0,
+          "mirror": true,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "enild0vgs",
+          "name": "Main",
+          "enabled": true,
+          "body": null,
+          "Y": 0,
+          "Z": 0,
+          "length": 120,
+          "width": 300,
+          "height": 260,
+          "mirror": false
+        },
+        {
+          "id": "enrefejmy",
+          "name": "Boom",
+          "enabled": true,
+          "body": "bd6s14imn",
+          "Y": 0,
+          "Z": 0,
+          "length": 100,
+          "width": 110,
+          "height": 110,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    },
+    {
+      "id": "hullqg8vxnk",
+      "name": "Marcher Salvage Monitor",
+      "sides": 8,
+      "notes": "Marcher Presidium. Monitor built on a captured Diktat hull: off-centre spine, welded port hulk on struts, starboard-only casemate, mismatched superstructure.",
+      "class": "Battleship",
+      "symmetric": false,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "stwa9k1l7",
+          "x": 2600,
+          "z": -60,
+          "y": 0,
+          "w": 520,
+          "h": 440,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "st5tu1xkp",
+          "x": 2100,
+          "z": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 760,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stwjmvuhx",
+          "x": 1000,
+          "z": 0,
+          "y": 0,
+          "w": 1300,
+          "h": 900,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stwdxmidg",
+          "x": -400,
+          "z": 0,
+          "y": 80,
+          "w": 1350,
+          "h": 920,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.7,
+              1
+            ],
+            [
+              1,
+              0.7
+            ],
+            [
+              1,
+              -0.7
+            ],
+            [
+              0.7,
+              -1
+            ]
+          ],
+          "ptsPort": [
+            [
+              0.7,
+              1
+            ],
+            [
+              0.82,
+              0.7
+            ],
+            [
+              0.82,
+              -0.7
+            ],
+            [
+              0.7,
+              -1
+            ]
+          ]
+        },
+        {
+          "id": "strljnuk4",
+          "x": -1700,
+          "z": 0,
+          "y": 120,
+          "w": 1250,
+          "h": 880,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stg4dsmit",
+          "x": -2600,
+          "z": 0,
+          "y": 120,
+          "w": 1100,
+          "h": 800,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": 0.3,
+        "pinchTop": 0,
+        "pinchBottom": 0
+      },
+      "bodies": [
+        {
+          "id": "bde92l3zo",
+          "name": "Welded hulk",
+          "kind": "pod",
+          "sides": 6,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": 300,
+            "Y": -1020,
+            "Z": -120
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 3,
+            "Roll": 4
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "st43rjfxz",
+              "x": 950,
+              "z": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stjpk267k",
+              "x": 720,
+              "z": 0,
+              "y": 0,
+              "w": 380,
+              "h": 420,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stf3mffan",
+              "x": -850,
+              "z": 0,
+              "y": 0,
+              "w": 440,
+              "h": 470,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stqgbsbcp",
+              "x": -1050,
+              "z": 0,
+              "y": 0,
+              "w": 300,
+              "h": 320,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "ptqibjqlo",
+          "name": "Weld strut",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 90,
+            "Y": 90,
+            "Z": 90
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": 1100,
+            "Y": -620,
+            "Z": 40
+          },
+          "to": {
+            "X": 1050,
+            "Y": -830,
+            "Z": -60
+          },
+          "segments": 4,
+          "array": {
+            "kind": "line",
+            "count": 3,
+            "step": {
+              "X": -700,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pt0fo3lls",
+          "name": "Starboard casemate",
+          "kind": "sponson",
+          "pos": {
+            "X": 400,
+            "Y": 720,
+            "Z": -100
+          },
+          "size": {
+            "X": 1700,
+            "Y": 280,
+            "Z": 400
+          },
+          "taperX": 0.88,
+          "taperY": 0.85,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "pt50caby5",
+          "name": "Superstructure",
+          "kind": "block",
+          "pos": {
+            "X": -900,
+            "Y": 160,
+            "Z": 620
+          },
+          "size": {
+            "X": 1500,
+            "Y": 720,
+            "Z": 300
+          },
+          "taperX": 0.8,
+          "taperY": 0.78,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "pt5nv1sqs",
+          "name": "Salvaged tower",
+          "kind": "block",
+          "pos": {
+            "X": -1250,
+            "Y": 330,
+            "Z": 880
+          },
+          "size": {
+            "X": 420,
+            "Y": 320,
+            "Z": 320
+          },
+          "taperX": 0.7,
+          "taperY": 0.7,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 6,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptx4mqofs",
+          "name": "Patch plates",
+          "kind": "plate",
+          "pos": {
+            "X": 1500,
+            "Y": 700,
+            "Z": 160
+          },
+          "size": {
+            "X": 380,
+            "Y": 320,
+            "Z": 26
+          },
+          "taperX": 0.94,
+          "taperY": 0.94,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 90
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": "",
+          "array": {
+            "kind": "line",
+            "count": 5,
+            "step": {
+              "X": -430,
+              "Y": 15,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptx5awbdk",
+          "name": "Exposed reactor",
+          "kind": "cylinder",
+          "pos": {
+            "X": -2000,
+            "Y": -540,
+            "Z": 300
+          },
+          "size": {
+            "X": 500,
+            "Y": 260,
+            "Z": 260
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 0.9,
+          "segments": 8
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arc0e20qy2",
+          "name": "SpinalMain",
+          "dir": "Forward",
+          "yaw": 0,
+          "pitch": 0,
+          "h": 10,
+          "v": 10,
+          "size": "Huge_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 3,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arch0vzzmv",
+          "name": "DorsalBattery",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Large_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 3,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc7og7yf2",
+          "name": "BroadsideStarboard",
+          "dir": "Starboard",
+          "yaw": 90,
+          "pitch": 0,
+          "h": 150,
+          "v": 70,
+          "size": "Large_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 1,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arckfyajbr",
+          "name": "BroadsidePort",
+          "dir": "Port",
+          "yaw": -90,
+          "pitch": 0,
+          "h": 150,
+          "v": 70,
+          "size": "Medium_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 2,
+          "priority": 1,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc0z0ubji",
+          "name": "VentralDefence",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 3,
+          "priority": 0,
+          "mirror": false,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "en9gat6xp",
+          "name": "Main",
+          "enabled": true,
+          "body": null,
+          "Y": 120,
+          "Z": 0,
+          "length": 200,
+          "width": 720,
+          "height": 520,
+          "mirror": false
+        },
+        {
+          "id": "enrzbtxym",
+          "name": "Hulk drive",
+          "enabled": true,
+          "body": "bde92l3zo",
+          "Y": 0,
+          "Z": 0,
+          "length": 140,
+          "width": 260,
+          "height": 260,
+          "mirror": false
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    },
+    {
+      "id": "hulltmmvpl7",
+      "name": "Corsair Broken-Ring Raider",
+      "sides": 6,
+      "notes": "Corsair Clans. Free Captain raider: twin spar prongs, crew pod on pylons, a ring frame broken at the top (the Emperor's Grave).",
+      "class": "Frigate",
+      "symmetric": true,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "sthzcgftj",
+          "x": 700,
+          "z": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stwsamqeu",
+          "x": 500,
+          "z": 0,
+          "y": 0,
+          "w": 150,
+          "h": 130,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "sto5sw9gx",
+          "x": 0,
+          "z": 10,
+          "y": 0,
+          "w": 240,
+          "h": 190,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "st3ynoefm",
+          "x": -500,
+          "z": 0,
+          "y": 0,
+          "w": 260,
+          "h": 200,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "st664q7u2",
+          "x": -650,
+          "z": 0,
+          "y": 0,
+          "w": 220,
+          "h": 180,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0.2,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": 0,
+        "pinchTop": 0,
+        "pinchBottom": 0
+      },
+      "bodies": [
+        {
+          "id": "bdh3u56lr",
+          "name": "Spar",
+          "kind": "prong",
+          "sides": 6,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": 250,
+            "Y": 280,
+            "Z": -20
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": -6,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "sty0rmdjk",
+              "x": 560,
+              "z": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stezbksxs",
+              "x": 330,
+              "z": 0,
+              "y": 0,
+              "w": 80,
+              "h": 70,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stu87h8j5",
+              "x": -420,
+              "z": 0,
+              "y": 0,
+              "w": 120,
+              "h": 110,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stbx6qshu",
+              "x": -580,
+              "z": 0,
+              "y": 0,
+              "w": 150,
+              "h": 130,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "pt8y3iyib",
+          "name": "Pylon",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 30,
+            "Y": 34,
+            "Z": 34
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": 150,
+            "Y": 100,
+            "Z": 0
+          },
+          "to": {
+            "X": 150,
+            "Y": 240,
+            "Z": -20
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptkzhkb9y",
+          "name": "Pylon aft",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 30,
+            "Y": 34,
+            "Z": 34
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": -350,
+            "Y": 120,
+            "Z": 0
+          },
+          "to": {
+            "X": -330,
+            "Y": 240,
+            "Z": -20
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptezd65mv",
+          "name": "Broken ring",
+          "kind": "ring",
+          "pos": {
+            "X": -120,
+            "Y": 0,
+            "Z": -10
+          },
+          "size": {
+            "X": 50,
+            "Y": 760,
+            "Z": 36
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 180
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "arc": 300,
+          "segments": 18
+        },
+        {
+          "id": "ptl64o3x2",
+          "name": "Spar fin",
+          "kind": "curvedFin",
+          "pos": {
+            "X": -430,
+            "Y": 300,
+            "Z": 120
+          },
+          "size": {
+            "X": 260,
+            "Y": 12,
+            "Z": 170
+          },
+          "taperX": 0.35,
+          "taperY": 1,
+          "sweep": -110,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "bend": 35,
+          "segments": 5
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arcvz9fnnh",
+          "name": "ForwardGuns",
+          "dir": "Forward",
+          "yaw": 0,
+          "pitch": 0,
+          "h": 30,
+          "v": 30,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 2,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arca2zr1bf",
+          "name": "DorsalLauncher",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 1,
+          "priority": 0,
+          "mirror": false,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "en6ydfhsp",
+          "name": "Pod drive",
+          "enabled": true,
+          "body": null,
+          "Y": 0,
+          "Z": 0,
+          "length": 100,
+          "width": 180,
+          "height": 150,
+          "mirror": false
+        },
+        {
+          "id": "enpbeiry5",
+          "name": "Spar drive",
+          "enabled": true,
+          "body": "bdh3u56lr",
+          "Y": 0,
+          "Z": 0,
+          "length": 110,
+          "width": 140,
+          "height": 120,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    },
+    {
+      "id": "hullqps6jg3",
+      "name": "Portatus Ark-Hauler",
+      "sides": 12,
+      "notes": "Portatus Systems. Ark-hauler: round spine, habitat bulb, ring frames at even spacing, twin cargo nacelles inside them.",
+      "class": "Industrial",
+      "symmetric": true,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "stlrwq34i",
+          "x": 2000,
+          "z": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stvgqgxtv",
+          "x": 1830,
+          "z": 0,
+          "y": 0,
+          "w": 320,
+          "h": 320,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "st3lrtyra",
+          "x": 1450,
+          "z": 0,
+          "y": 0,
+          "w": 620,
+          "h": 620,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stqdk6wcg",
+          "x": 1050,
+          "z": 0,
+          "y": 0,
+          "w": 380,
+          "h": 380,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stsdkuk01",
+          "x": -1400,
+          "z": 0,
+          "y": 0,
+          "w": 380,
+          "h": 380,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stu5o02t9",
+          "x": -1700,
+          "z": 0,
+          "y": 0,
+          "w": 720,
+          "h": 720,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "st7d6l9ct",
+          "x": -2000,
+          "z": 0,
+          "y": 0,
+          "w": 660,
+          "h": 660,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": -0.15,
+        "pinchTop": 0,
+        "pinchBottom": 0
+      },
+      "bodies": [
+        {
+          "id": "bdao22ght",
+          "name": "Cargo nacelle",
+          "kind": "nacelle",
+          "sides": 10,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -200,
+            "Y": 430,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "stsijjv4k",
+              "x": 1050,
+              "z": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stcpsk4b1",
+              "x": 900,
+              "z": 0,
+              "y": 0,
+              "w": 360,
+              "h": 360,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stbktkfjq",
+              "x": -950,
+              "z": 0,
+              "y": 0,
+              "w": 420,
+              "h": 420,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st9j63vop",
+              "x": -1100,
+              "z": 0,
+              "y": 0,
+              "w": 320,
+              "h": 320,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "pteezp44t",
+          "name": "Ring frame",
+          "kind": "ring",
+          "pos": {
+            "X": 850,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 70,
+            "Y": 1500,
+            "Z": 60
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "arc": 360,
+          "segments": 20,
+          "array": {
+            "kind": "line",
+            "count": 5,
+            "step": {
+              "X": -470,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptlwwnrd6",
+          "name": "Spoke",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 30,
+            "Y": 30,
+            "Z": 30
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 850,
+            "Y": 0,
+            "Z": 190
+          },
+          "to": {
+            "X": 850,
+            "Y": 0,
+            "Z": 720
+          },
+          "segments": 4,
+          "array": {
+            "kind": "line",
+            "count": 5,
+            "step": {
+              "X": -470,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pt6cmjyaq",
+          "name": "Docking collar",
+          "kind": "cylinder",
+          "pos": {
+            "X": 2050,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 120,
+            "Y": 140,
+            "Z": 140
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 1,
+          "segments": 10
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arc6ekvrlw",
+          "name": "PointDefenceDorsal",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 2,
+          "priority": 0,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arcrc18xyv",
+          "name": "PointDefenceVentral",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 2,
+          "priority": 0,
+          "mirror": true,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "en4xffig9",
+          "name": "Main",
+          "enabled": true,
+          "body": null,
+          "Y": 0,
+          "Z": 0,
+          "length": 200,
+          "width": 520,
+          "height": 520,
+          "mirror": false
+        },
+        {
+          "id": "en5fkcf3a",
+          "name": "Nacelle",
+          "enabled": true,
+          "body": "bdao22ght",
+          "Y": 0,
+          "Z": 0,
+          "length": 140,
+          "width": 280,
+          "height": 280,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    },
+    {
+      "id": "hull6d8av5r",
+      "name": "Concordian Throne-Line Relic",
+      "sides": 8,
+      "notes": "Concordian Empire (pre-Fall relic). Throne-line cruiser: long hooked prow, flanking prongs, crescent sails above and below, swept crescent wings.",
+      "class": "Battlecruiser",
+      "symmetric": true,
+      "followSpine": true,
+      "stations": [
+        {
+          "id": "stowlk4i9",
+          "x": 3000,
+          "z": 0,
+          "y": 0,
+          "w": 520,
+          "h": 560,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stcojowp6",
+          "x": 2750,
+          "z": 0,
+          "y": 0,
+          "w": 640,
+          "h": 720,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stzmlxue1",
+          "x": 2000,
+          "z": 0,
+          "y": 0,
+          "w": 760,
+          "h": 860,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stwgevjy6",
+          "x": 800,
+          "z": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 1000,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stmotf3zo",
+          "x": -800,
+          "z": 0,
+          "y": 0,
+          "w": 1100,
+          "h": 1000,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "st65933fl",
+          "x": -2200,
+          "z": 0,
+          "y": 0,
+          "w": 900,
+          "h": 900,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        },
+        {
+          "id": "stxsnl45g",
+          "x": -3000,
+          "z": 0,
+          "y": 0,
+          "w": 700,
+          "h": 700,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "poly",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0.85,
+        "sag": 0,
+        "fullness": 0,
+        "pinchTop": 0.35,
+        "pinchBottom": 0.25
+      },
+      "bodies": [
+        {
+          "id": "bdmhoe1s0",
+          "name": "Prong",
+          "kind": "prong",
+          "sides": 8,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": 1500,
+            "Y": 560,
+            "Z": -180
+          },
+          "rot": {
+            "Pitch": -4,
+            "Yaw": 4,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "strw50hvc",
+              "x": 1400,
+              "z": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stiftm1sb",
+              "x": 900,
+              "z": 0,
+              "y": 0,
+              "w": 160,
+              "h": 220,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stsnv3ez4",
+              "x": -300,
+              "z": 0,
+              "y": 0,
+              "w": 260,
+              "h": 320,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stt25xihp",
+              "x": -650,
+              "z": 0,
+              "y": 0,
+              "w": 200,
+              "h": 260,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "ptbn04tdx",
+          "name": "Crescent sail",
+          "kind": "curvedFin",
+          "pos": {
+            "X": -400,
+            "Y": 0,
+            "Z": 1050
+          },
+          "size": {
+            "X": 2000,
+            "Y": 40,
+            "Z": 1300
+          },
+          "taperX": 0.3,
+          "taperY": 1,
+          "sweep": -900,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "bend": 60,
+          "segments": 8
+        },
+        {
+          "id": "ptvsbbxf0",
+          "name": "Keel sail",
+          "kind": "curvedFin",
+          "pos": {
+            "X": -600,
+            "Y": 0,
+            "Z": -900
+          },
+          "size": {
+            "X": 1400,
+            "Y": 40,
+            "Z": 800
+          },
+          "taperX": 0.35,
+          "taperY": 1,
+          "sweep": -500,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 180
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "bend": 50,
+          "segments": 6
+        },
+        {
+          "id": "pt2ie722x",
+          "name": "Crescent wing",
+          "kind": "curvedFin",
+          "pos": {
+            "X": -1500,
+            "Y": 750,
+            "Z": 0
+          },
+          "size": {
+            "X": 1200,
+            "Y": 30,
+            "Z": 800
+          },
+          "taperX": 0.3,
+          "taperY": 1,
+          "sweep": -500,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 78
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "bend": 40,
+          "segments": 6
+        },
+        {
+          "id": "ptpdey7yk",
+          "name": "Prong brace",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 60,
+            "Y": 80,
+            "Z": 80
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": 1600,
+            "Y": 300,
+            "Z": -120
+          },
+          "to": {
+            "X": 1650,
+            "Y": 500,
+            "Z": -200
+          },
+          "segments": 4,
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -700,
+              "Y": 30,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptm84kexl",
+          "name": "Throne deck",
+          "kind": "block",
+          "pos": {
+            "X": -1200,
+            "Y": 0,
+            "Z": 560
+          },
+          "size": {
+            "X": 1500,
+            "Y": 560,
+            "Z": 260
+          },
+          "taperX": 0.7,
+          "taperY": 0.6,
+          "sweep": -200,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arc09i1iso",
+          "name": "SpinalLance",
+          "dir": "Forward",
+          "yaw": 0,
+          "pitch": 0,
+          "h": 10,
+          "v": 10,
+          "size": "Huge_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 1,
+          "priority": 3,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arcib12qur",
+          "name": "DorsalBattery",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Large_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 2,
+          "priority": 2,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arc09y3n3x",
+          "name": "BroadsidePort",
+          "dir": "Port",
+          "yaw": -90,
+          "pitch": 0,
+          "h": 150,
+          "v": 70,
+          "size": "Medium_Weapon",
+          "type": "Energy_Hardpoint",
+          "count": 3,
+          "priority": 1,
+          "mirror": true,
+          "enabled": true
+        },
+        {
+          "id": "arc4s7g8v7",
+          "name": "VentralDefence",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 2,
+          "priority": 0,
+          "mirror": true,
+          "enabled": true
+        }
+      ],
+      "pins": [],
+      "engines": [
+        {
+          "id": "enws04sx9",
+          "name": "Main",
+          "enabled": true,
+          "body": null,
+          "Y": 0,
+          "Z": 0,
+          "length": 220,
+          "width": 620,
+          "height": 520,
+          "mirror": false
+        },
+        {
+          "id": "enzwj2d8z",
+          "name": "Prong drive",
+          "enabled": true,
+          "body": "bdmhoe1s0",
+          "Y": 0,
+          "Z": 0,
+          "length": 120,
+          "width": 180,
+          "height": 200,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null
+    }
+  ]
+}

@@ -1,0 +1,1036 @@
+// Controller: the hull list, the editor tabs (Hull, Shape, Bodies, Parts, Library, Reference, Arcs, Engines,
+// Hardpoints, Settings), undo, files, export. Every edit rebuilds the hull (loft, solve, cut) and redraws the
+// viewport; that takes milliseconds.
+(function () {
+  "use strict";
+  const G = window.Geom;
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const fmt = (v, dp = 1) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString("en-US") : String(+(+v).toFixed(dp)));
+  const SESSION = "hull-blockout-session";
+
+  const S = {
+    P: null, path: null, dirty: false, hullId: null, tab: "hull", sel: {}, heat: false, pinMode: false, placeMode: null,
+    undo: [], redo: [], builds: new Map(), viewer: null, heatPts: null, lastSaved: null,
+    target: null,                         // the body whose stations the Hull tab edits (null: the main hull)
+    soft: { on: false, radius: 300 },     // soft selection when dragging a station
+    refCache: new Map(),                  // reference path -> parsed OBJ
+    library: [],                          // the user's pieces (plus the starter pieces)
+    var: { count: 6, range: 0.25, seed: 1, parts: false, locks: {} },
+    ab: null,                             // A/B compare: { hullId, stash } while showing a snapshot
+  };
+  window.HB = S;
+  const hull = () => S.P && (S.P.hulls.find((h) => h.id === S.hullId) || S.P.hulls[0]);
+  const build = () => { const h = hull(); return h && S.builds.get(h.id); };
+  // The owner of the stations being edited: the main hull or one of its bodies.
+  const owner = () => { const h = hull(); if (!h) return null; return (S.target && h.bodies.find((b) => b.id === S.target)) || h; };
+
+  // ------------------------------------------------------------------ edits and undo
+  function snapshot() { return JSON.stringify({ P: S.P, hullId: S.hullId }); }
+  function edit(fn, opts = {}) {
+    if (!opts.noUndo) { S.undo.push(snapshot()); if (S.undo.length > 200) S.undo.shift(); S.redo = []; }
+    fn();
+    setDirty(true);
+    rebuild(opts.keepEditor);
+  }
+  function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); }
+  function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); }
+  function restore(text) { const d = JSON.parse(text); S.P = d.P; S.hullId = d.hullId; setDirty(true); rebuild(); }
+  function setDirty(d) {
+    S.dirty = d; window.native.setDirty(d);
+    const name = S.path ? S.path.split(/[\\/]/).pop() : "untitled.dehull";
+    $("#docname").textContent = name + (d ? " •" : "");
+    window.native.setTitle(`${name}${d ? " •" : ""} — Derelict Empires Hull Blockout`);
+    try { localStorage.setItem(SESSION, JSON.stringify({ path: S.path, text: G.save(S.P), hullId: S.hullId, dirty: d })); } catch (e) { /* full */ }
+  }
+
+  // ------------------------------------------------------------------ rebuild
+  let heatTimer = null;
+  function buildHull(h) {
+    try { return G.build(h, S.P.settings); } catch (e) { console.error(e); return { error: e.message, faces: [], tris: [], hardpoints: [], problems: [{ msg: "Build failed: " + e.message }], sockets: [], engines: [], engineBoxes: [] }; }
+  }
+  function rebuild(keepEditor) {
+    S.builds.clear();
+    for (const h of S.P.hulls) S.builds.set(h.id, buildHull(h));
+    if (!hull()) S.hullId = S.P.hulls[0] && S.P.hulls[0].id;
+    if (S.target && !hull().bodies.some((b) => b.id === S.target)) S.target = null;
+    renderList();
+    if (!keepEditor) renderEditor(); else refreshResults();
+    renderStatus();
+    S.heatPts = null;
+    ensureRef();
+    drawView();
+    if (S.heat) { clearTimeout(heatTimer); heatTimer = setTimeout(computeHeat, 60); }
+  }
+  // Rebuild the current hull only and redraw the mesh (live previews: sliders, drags).
+  function quickRebuild() { const h = hull(); S.builds.set(h.id, buildHull(h)); quickDraw(); renderStatus(); }
+  function heatArc() {
+    const h = hull(); if (!h) return null;
+    if (S.sel.kind === "arc") return h.arcs.find((a) => a.id === S.sel.id);
+    if (S.sel.kind === "hardpoint") { const hp = build().hardpoints.find((x) => x.name === S.sel.id); return hp && h.arcs.find((a) => a.id === hp.arcId); }
+    return h.arcs[0];
+  }
+  function computeHeat() {
+    const a = heatArc(), h = hull(), b = build();
+    if (!a || !b || !b.faces) { S.heatPts = null; drawView(); return; }
+    S.heatPts = G.heat(h, S.P.settings, a.id, b.faces);
+    drawView();
+    const tag = $("#heatArc"); if (tag) tag.textContent = a.name;
+  }
+  function viewCtx() {
+    const h = hull();
+    return { target: S.target, refTris: refTrisOf(h), stationsOn: S.tab === "hull" || S.sel.kind === "station" || S.sel.kind === "stpt" };
+  }
+  function drawView() { if (S.viewer) { S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), S.sel, S.heat ? S.heatPts : null); } }
+
+  // ------------------------------------------------------------------ the reference underlay
+  // Each hull may carry a reference OBJ (ref.path); it's read once per session and kept parsed.
+  function ensureRef() {
+    const h = hull(); const r = h && h.ref;
+    if (!r || !r.path || S.refCache.has(r.path)) return;
+    S.refCache.set(r.path, null);
+    window.native.readFile(r.path).then((res) => {
+      if (!res || res.error) { S.refCache.delete(r.path); toast("Couldn't read the reference: " + ((res && res.error) || r.path), true); return; }
+      S.refCache.set(r.path, G.parseOBJ(res.text));
+      drawView(); if (S.tab === "reference" || S.tab === "hull") renderEditor();
+    });
+  }
+  function refTrisOf(h) {
+    const r = h && h.ref; if (!r || !r.path) return null;
+    const obj = S.refCache.get(r.path); if (!obj) return null;
+    const key = JSON.stringify([r.path, r.scale, r.offset, r.yaw, r.flip, r.axes]);
+    if (S._refKey !== key) { S._refKey = key; S._refTris = G.refTris(obj, r); }
+    return Object.assign(S._refTris, { opacity: r.opacity ?? 0.25, visible: r.visible !== false });
+  }
+
+  // ------------------------------------------------------------------ hull list
+  function renderList() {
+    const el = $("#list");
+    const b = (h) => S.builds.get(h.id);
+    el.innerHTML = `<div class="lhead"><b>Hulls</b><div class="hint">One project holds a family: duplicate a hull to make a variant.</div></div>
+      <div class="items">${S.P.hulls.map((h) => {
+        const bb = b(h), n = bb ? bb.hardpoints.length : 0, want = h.arcs.filter((a) => a.enabled !== false).length;
+        const probs = bb ? bb.problems.length : 0;
+        return `<div class="item ${h.id === S.hullId ? "on" : ""}" data-hull="${h.id}"><div class="nm"><span>${esc(h.name)}</span>${probs ? `<span class="badge w">${probs}</span>` : ""}</div>
+          <div class="sub">${esc(h.class || "")} · ${h.stations.length} st · ${h.bodies.length ? h.bodies.length + " bodies · " : ""}${h.parts.length} parts · ${n} hp</div></div>`;
+      }).join("")}</div>
+      <div class="lfoot"><button data-l="new">+ New</button><button data-l="dup" title="Ctrl+D">Duplicate</button><button class="danger" data-l="del">Delete</button></div>`;
+    el.querySelectorAll("[data-hull]").forEach((d) => d.onclick = () => { S.hullId = d.dataset.hull; S.sel = {}; S.target = null; S.ab = null; renderList(); renderEditor(); renderStatus(); ensureRef(); drawView(); if (S.heat) computeHeat(); setTimeout(() => S.viewer && S.viewer.view("persp"), 0); });
+    el.querySelector('[data-l="new"]').onclick = () => edit(() => { const h = G.newHull(G.uniqueName(S.P, "Hull")); S.P.hulls.push(h); S.hullId = h.id; S.sel = {}; S.target = null; });
+    el.querySelector('[data-l="dup"]').onclick = duplicateHull;
+    el.querySelector('[data-l="del"]').onclick = () => {
+      if (S.P.hulls.length < 2) return toast("A project keeps at least one hull.", true);
+      const h = hull();
+      confirmBox(`Delete ${esc(h.name)}?`, "Delete", () => edit(() => { S.P.hulls = S.P.hulls.filter((x) => x !== h); S.hullId = S.P.hulls[0].id; S.sel = {}; S.target = null; }));
+    };
+  }
+  function duplicateHull() { edit(() => { const c = G.duplicateHull(S.P, hull()); S.P.hulls.splice(S.P.hulls.indexOf(hull()) + 1, 0, c); S.hullId = c.id; S.sel = {}; S.target = null; }); }
+
+  // ------------------------------------------------------------------ editor
+  const TABS = [["hull", "Hull"], ["shape", "Shape"], ["bodies", "Bodies"], ["parts", "Parts"], ["library", "Library"], ["reference", "Reference"], ["arcs", "Arcs"], ["engines", "Engines"], ["hardpoints", "Hardpoints"], ["settings", "Settings"]];
+  function renderEditor() {
+    const h = hull(), el = $("#editor");
+    if (!h) { el.innerHTML = ""; return; }
+    const b = build();
+    const probs = b ? b.problems.length : 0;
+    const over = b && b.tris && b.budget ? b.tris.length / b.budget : 0;
+    el.innerHTML = `<div class="ehead"><div class="title"><input id="hullName" value="${esc(h.name)}"></div>
+      <div class="file">${b && b.tris ? `<span class="tri ${over > 2 ? "e" : over > 1 ? "w" : ""}" title="Triangles against the ${esc(h.class)} target (Settings)">${b.tris.length.toLocaleString("en-US")} / ${b.budget.toLocaleString("en-US")} triangles</span> · ${b.shells} shells · ${b.hardpoints.length} hardpoints` : ""}${S.ab ? ` · <b style="color:#ffd166">showing snapshot (B to go back)</b>` : ""}${h.exportPath ? ` · exports to ${esc(h.exportPath)}` : ""}</div>
+      <div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${l}${k === "arcs" && probs ? ` <span class="badge w">${probs}</span>` : ""}</button>`).join("")}</div></div>
+      <div class="ebody" id="ebody"></div>`;
+    $("#hullName").onchange = (e) => edit(() => { h.name = e.target.value.trim() || h.name; });
+    el.querySelectorAll("[data-tab]").forEach((t) => t.onclick = () => { S.tab = t.dataset.tab; renderEditor(); drawView(); });
+    ({ hull: tabHull, shape: tabShape, bodies: tabBodies, parts: tabParts, library: tabLibrary, reference: tabReference, arcs: tabArcs, engines: tabEngines, hardpoints: tabHardpoints, settings: tabSettings })[S.tab](h, $("#ebody"), b);
+  }
+  // A labelled field bound to obj[key] (number, text, select, check). opts: { step, min, max, options, hint, after }
+  function field(label, obj, key, type, opts = {}) {
+    const id = "f" + Math.random().toString(36).slice(2, 8);
+    let input;
+    const v = obj[key];
+    if (type === "select") input = `<select id="${id}">${opts.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(v ?? "") === String(val) ? "selected" : ""}>${esc(lab)}</option>`; }).join("")}</select>`;
+    else if (type === "check") input = `<input type="checkbox" id="${id}" ${v ? "checked" : ""}>`;
+    else if (type === "text") input = `<input type="text" id="${id}" value="${esc(v)}">`;
+    else input = `<input type="number" id="${id}" value="${esc(v)}" step="${opts.step ?? 1}" ${opts.min !== undefined ? `min="${opts.min}"` : ""} ${opts.max !== undefined ? `max="${opts.max}"` : ""}>`;
+    const html = `<div class="f" title="${esc(opts.hint || "")}"><label for="${id}">${esc(label)}</label>${input}</div>`;
+    const bind = (root) => {
+      const inp = root.querySelector("#" + id);
+      inp.onchange = () => {
+        let nv = type === "check" ? inp.checked : type === "number" ? parseFloat(inp.value) : inp.value;
+        if (type === "number") { if (!Number.isFinite(nv)) { inp.value = v; return; } if (opts.min !== undefined) nv = Math.max(opts.min, nv); if (opts.max !== undefined) nv = Math.min(opts.max, nv); }
+        if (type === "select" && opts.numeric) nv = +nv;
+        if (type === "select" && opts.nullable && nv === "") nv = null;
+        edit(() => { obj[key] = nv; opts.after && opts.after(nv); }, { keepEditor: !opts.rerender });
+      };
+    };
+    return { html, bind };
+  }
+  function vecField(label, obj, key, opts = {}) {
+    const id = "v" + Math.random().toString(36).slice(2, 8), v = obj[key] || {}, keys = opts.keys || ["X", "Y", "Z"];
+    const html = `<div class="f" title="${esc(opts.hint || "")}"><label>${esc(label)}</label><div class="vec" id="${id}">${keys.map((k) => `<input type="number" data-k="${k}" value="${esc(v[k] ?? 0)}" step="${opts.step ?? 1}" title="${k}">`).join("")}</div></div>`;
+    const bind = (root) => root.querySelectorAll(`#${id} input`).forEach((inp) => inp.onchange = () => {
+      const nv = parseFloat(inp.value); if (!Number.isFinite(nv)) return;
+      edit(() => { obj[key] = Object.assign({}, obj[key], { [inp.dataset.k]: nv }); }, { keepEditor: true });
+    });
+    return { html, bind };
+  }
+  const mount = (root, parts) => { root.insertAdjacentHTML("beforeend", parts.map((p) => (typeof p === "string" ? p : p.html)).join("")); parts.forEach((p) => p.bind && p.bind(root)); };
+  const group = (title, extra = "") => `<div class="group"><h4><span>${esc(title)}</span>${extra}</h4></div>`;
+
+  // --- Hull: spine stations and their profiles (of the main hull, or of a body)
+  function tabHull(h, root) {
+    const o = owner(), isBody = o !== h;
+    const asym = o.symmetric === false;
+    const st = o.stations;
+    const selSt = S.sel.kind === "station" && st.find((s) => s.id === S.sel.id) || (S.sel.kind === "stpt" && st.find((s) => s.id === S.sel.id));
+    mount(root, [
+      `<div class="f"><label>Editing</label><select id="tgt"><option value="">Main hull</option>${h.bodies.map((b) => `<option value="${b.id}" ${S.target === b.id ? "selected" : ""}>Body: ${esc(b.name)}</option>`).join("")}</select></div>`,
+      group(isBody ? `Body ${o.name}` : "Hull"),
+      isBody ? "" : field("Class", h, "class", "select", { options: G.CLASSES, rerender: true, hint: "Sets the triangle target (Settings)" }),
+      field("Sides", o, "sides", "select", { options: [4, 6, 8, 10, 12, 16].map((n) => [n, n + " (every station)"]), numeric: true, hint: "Points round every station's profile. A custom profile keeps its points only at the count it was drawn with.", rerender: true }),
+      field("Symmetric", o, "symmetric", "check", { rerender: true, hint: "Off: each station may move sideways (Y) and have its own port profile; hardpoints aren't paired" }),
+      field("Follow spine", o, "followSpine", "check", { rerender: true, hint: "Pitch every section square to the keel (the line between its neighbours), so a curved or hooked keel lofts cleanly" }),
+      `<div class="hint">Stations are cross-sections along the spine, lofted in list order, bow first (X forward, cm). Pitch tilts a section (+ leans its top forward), so a prow can hook down past vertical. A station with zero width and height is a point.</div>`,
+      group("Stations", `<span><button class="mini" data-st="up" title="Move the selected station toward the bow" ${selSt && st.indexOf(selSt) > 0 ? "" : "disabled"}>▲</button> <button class="mini" data-st="down" title="Move it toward the stern" ${selSt && st.indexOf(selSt) < st.length - 1 ? "" : "disabled"}>▼</button> <button class="mini" data-st="add" title="Insert a station after the selected one (or at the stern)">+ Station</button> <button class="mini danger" data-st="del" ${selSt && st.length > 2 ? "" : "disabled"}>Delete</button></span>`),
+      `<table class="tbl st"><tr><th>#</th><th>X</th><th>Z</th>${asym ? "<th>Y</th>" : ""}<th>Width</th><th>Height</th><th>Top</th><th>Bot</th><th>Pitch</th><th>Shape</th></tr>${st.map((s, i) => `<tr data-row="${s.id}" class="${selSt === s ? "on" : ""}"><td class="muted">${i + 1}</td>${["x", "z"].concat(asym ? ["y"] : []).concat(["w", "h"]).map((k) => `<td><input type="number" data-k="${k}" value="${s[k] ?? 0}" step="10"></td>`).join("")}${["top", "bottom"].map((k) => `<td><input type="number" data-k="${k}" value="${s[k]}" step="0.05" min="0"></td>`).join("")}<td><input type="number" data-k="pitch" value="${s.pitch ?? 0}" step="5" ${o.followSpine ? "disabled title='Set by Follow spine'" : ""}></td><td><select data-k="shape">${["poly", "box", "custom"].map((x) => `<option ${s.shape === x ? "selected" : ""}>${x}</option>`).join("")}</select></td></tr>`).join("")}</table>
+      <div class="hint">Top / Bot scale the profile's width at its top and bottom (a wedge, a keel). poly is a regular polygon with a flat top; box a chamfered box; custom, points you drag below or on the station in the view.</div>
+      <div class="row"><button id="morphBtn" ${selSt ? "" : "disabled"} title="Blend the profiles of the stations between the selected one and another">Morph profiles…</button>${isBody ? "" : `<button id="fitSel" ${selSt && refTrisOf(h) ? "" : "disabled"} title="Fit the selected station's width, height, centre and profile to the reference at its X">Fit to reference</button>`}</div>`,
+    ]);
+    $("#tgt", root).onchange = (e) => { S.target = e.target.value || null; S.sel = {}; renderEditor(); drawView(); };
+    root.querySelectorAll("[data-row]").forEach((tr) => {
+      const s = st.find((x) => x.id === tr.dataset.row);
+      tr.onclick = () => {
+        if (S.sel.id === s.id) return;
+        S.sel = { kind: "station", id: s.id, owner: S.target };
+        renderEditor(); drawView();
+      };
+      tr.querySelectorAll("[data-k]").forEach((inp) => inp.onchange = () => {
+        const k = inp.dataset.k;
+        let v = k === "shape" ? inp.value : parseFloat(inp.value);
+        if (k !== "shape" && !Number.isFinite(v)) return;
+        if (["w", "h", "top", "bottom"].includes(k)) v = Math.max(0, v);
+        edit(() => {
+          s[k] = v;
+          if (k === "shape" && v === "custom" && (!s.pts || s.pts.length !== o.sides / 2)) s.pts = G.halfProfile(Object.assign({}, s, { shape: "poly" }), o.sides).map((p) => p.map((x) => +x.toFixed(3)));
+          S.sel = { kind: "station", id: s.id, owner: S.target };
+        }, { keepEditor: k !== "shape" });
+      });
+    });
+    const sb = (k) => root.querySelector(`[data-st="${k}"]`);
+    sb("add").onclick = () => edit(() => {
+      const i = selSt ? st.indexOf(selSt) : st.length - 1;
+      const a = st[i], nb = st[i + 1];
+      const ns = nb ? Object.assign(G.clone(a), { id: G.newId("st"), x: Math.round((a.x + nb.x) / 2), z: Math.round((a.z + nb.z) / 2), w: Math.round((a.w + nb.w) / 2), h: Math.round((a.h + nb.h) / 2), pitch: Math.round(((a.pitch || 0) + (nb.pitch || 0)) / 2) })
+        : Object.assign(G.clone(a), { id: G.newId("st"), x: a.x - 200 });
+      st.splice(i + 1, 0, ns); S.sel = { kind: "station", id: ns.id, owner: S.target };
+    });
+    sb("del").onclick = () => edit(() => { const i = st.indexOf(selSt); if (i >= 0) st.splice(i, 1); S.sel = {}; });
+    sb("up").onclick = () => edit(() => { const i = st.indexOf(selSt); if (i > 0) { st.splice(i, 1); st.splice(i - 1, 0, selSt); } });
+    sb("down").onclick = () => edit(() => { const i = st.indexOf(selSt); if (i >= 0 && i < st.length - 1) { st.splice(i, 1); st.splice(i + 1, 0, selSt); } });
+    $("#morphBtn", root).onclick = () => morphDialog(o, selSt);
+    const fs = $("#fitSel", root); if (fs) fs.onclick = () => fitSelected(h, selSt);
+    root.insertAdjacentHTML("beforeend", `<div id="profBox"></div>`);
+    if (selSt) profileEditor(o, selSt, root.querySelector("#profBox"), isBody ? null : refTrisOf(h));
+  }
+  function morphDialog(o, from) {
+    const others = o.stations.filter((s) => Math.abs(o.stations.indexOf(s) - o.stations.indexOf(from)) >= 2);
+    if (!others.length) return toast("Morph needs another station at least two along.", true);
+    modal(`<h3>Morph profiles</h3><p class="muted">Blend the profiles of the stations between station ${o.stations.indexOf(from) + 1} and:</p>
+      <div class="f"><label>To station</label><select id="mTo">${others.map((s) => `<option value="${s.id}">${o.stations.indexOf(s) + 1} (X ${s.x})</option>`).join("")}</select></div>
+      <div class="hint">The stations between become custom profiles, each a step of the way from one shape to the other. Their widths and heights stay.</div>
+      <div class="btns"><button data-close>Cancel</button><button class="primary" id="mGo">Morph</button></div>`);
+    $("#mGo").onclick = () => { const to = $("#mTo").value; closeModal(); edit(() => { const n = G.morphProfiles(o, from.id, to, o.sides); toast(`Blended ${n} station${n === 1 ? "" : "s"}.`); }); };
+  }
+  function fitSelected(h, s) {
+    const rt = refTrisOf(h); if (!rt) return;
+    const K = Math.max(4, Math.round(h.sides / 2) * 2);
+    const st = h.style || G.STYLE_NEUTRAL;
+    const eff = G.effectiveStations(h)[h.stations.indexOf(s)];
+    const f = G.fitStation(rt, eff.x, K, { profile: true, symmetric: h.symmetric !== false });
+    if (!f) return toast("The reference doesn't reach this station's X.", true);
+    edit(() => {
+      // into the designer's space (undo the style's scales and keel shift)
+      s.w = Math.round(f.w / (st.beam || 1)); s.h = Math.round(f.h / (st.height || 1));
+      s.z = Math.round((f.z - G.keelShift(h, s.x)) / (st.height || 1)); if (h.symmetric === false) s.y = Math.round(f.y / (st.beam || 1));
+      s.top = 1; s.bottom = 1; s.shape = "custom"; s.pts = f.pts; if (f.ptsPort) s.ptsPort = f.ptsPort;
+    });
+  }
+  // The selected station's profile: its outline, the reference cut at its X (grey), and draggable points (custom).
+  function profileEditor(o, s, root, rt) {
+    const W = 260, pad = 26, K = Math.max(4, Math.round(o.sides / 2) * 2), asym = o.symmetric === false;
+    const fullness = o === hull() ? (hull().style || {}).fullness || 0 : 0;
+    const half = G.halfProfile(s, K, fullness), port = asym ? G.portHalf(s, K, fullness) : half;
+    const sx = (y) => W / 2 + y * (W / 2 - pad), sy = (z) => W / 2 - z * (W / 2 - pad);
+    const ringPts = () => { const hh = G.halfProfile(s, K, fullness), pp = asym ? G.portHalf(s, K, fullness) : hh; return hh.concat(pp.slice().reverse().map(([y, z]) => [-y, z])); };
+    const custom = s.shape === "custom";
+    // the reference slice, in this station's normalised box (main hull only; the effective station's width / height)
+    let refSvg = "";
+    if (rt && o === hull()) {
+      const i = o.stations.indexOf(s), e = G.effectiveStations(o)[i];
+      if (e && e.w > 0 && e.h > 0) {
+        const segs = G.refSlice(rt, e.x);
+        refSvg = segs.map(([a, b]) => `<line class="refseg" x1="${sx((a[0] - (asym ? e.y : 0)) / (e.w / 2))}" y1="${sy((a[1] - e.z) / (e.h / 2))}" x2="${sx((b[0] - (asym ? e.y : 0)) / (e.w / 2))}" y2="${sy((b[1] - e.z) / (e.h / 2))}"/>`).join("");
+      }
+    }
+    root.innerHTML = "";
+    root.insertAdjacentHTML("beforeend", `${group(`Profile at X ${s.x}`)}
+      <svg class="prof" width="${W}" height="${W}" viewBox="0 0 ${W} ${W}">
+        <rect x="${pad}" y="${pad}" width="${W - 2 * pad}" height="${W - 2 * pad}" fill="none" stroke="#3a3a3a" stroke-dasharray="4 4"/>
+        <line class="axis" x1="${W / 2}" y1="6" x2="${W / 2}" y2="${W - 6}"/><line class="axis" x1="6" y1="${W / 2}" x2="${W - 6}" y2="${W / 2}"/>
+        <g class="refslice">${refSvg}</g>
+        <polygon class="outline" points="${ringPts().map(([y, z]) => `${sx(y)},${sy(z)}`).join(" ")}"/>
+        ${half.map(([y, z], i) => `<circle class="pt" data-i="${i}" data-side="1" cx="${sx(y)}" cy="${sy(z)}" r="${custom ? 6 : 3.5}"/>`).join("")}
+        ${port.map(([y, z], i) => `<circle class="pt ${asym && s.ptsPort ? "" : "mir"}" ${asym && s.ptsPort && custom ? `data-i="${i}" data-side="-1"` : ""} cx="${sx(-y)}" cy="${sy(z)}" r="${asym && s.ptsPort && custom ? 6 : 3}"/>`).join("")}
+      </svg>
+      <div class="hint">${custom ? `Drag the starboard points${asym && s.ptsPort ? " and the port points" : " (port mirrors them)"}. The dashed square is the station's width × height.${rt ? " Grey: the reference cut here." : ""}` : `A ${s.shape} profile. <button class="link" id="mkCustom">Make it custom</button> to drag its points.`}
+        ${asym && custom && !s.ptsPort ? ` <button class="link" id="mkPort">Give the port side its own points</button>` : ""}${asym && s.ptsPort ? ` <button class="link" id="rmPort">Mirror the starboard side again</button>` : ""}</div>`);
+    const mk = root.querySelector("#mkCustom");
+    if (mk) mk.onclick = () => edit(() => { s.pts = half.map((p) => p.map((x) => +x.toFixed(3))); s.shape = "custom"; });
+    const mp = root.querySelector("#mkPort"); if (mp) mp.onclick = () => edit(() => { s.ptsPort = G.clone(s.pts); });
+    const rp = root.querySelector("#rmPort"); if (rp) rp.onclick = () => edit(() => { delete s.ptsPort; });
+    if (!custom) return;
+    const svg = root.querySelector(".prof");
+    let drag = null, snap = null;
+    svg.querySelectorAll(".pt[data-i]").forEach((c) => c.onpointerdown = (e) => { drag = { i: +c.dataset.i, side: +c.dataset.side, el: c }; snap = snapshot(); svg.setPointerCapture(e.pointerId); });
+    svg.onpointermove = (e) => {
+      if (!drag) return;
+      const r = svg.getBoundingClientRect();
+      const y = Math.max(0, Math.min(1, drag.side * (e.clientX - r.left - W / 2) / (W / 2 - pad))), z = Math.max(-1, Math.min(1, -(e.clientY - r.top - W / 2) / (W / 2 - pad)));
+      (drag.side > 0 ? s.pts : s.ptsPort)[drag.i] = [+y.toFixed(3), +z.toFixed(3)];
+      svg.querySelector(".outline").setAttribute("points", ringPts().map(([a, b2]) => `${sx(a)},${sy(b2)}`).join(" "));
+      drag.el.setAttribute("cx", sx(drag.side * y)); drag.el.setAttribute("cy", sy(z));
+      quickRebuild();
+    };
+    svg.onpointerup = () => { if (!drag) return; drag = null; S.undo.push(snap); S.redo = []; setDirty(true); rebuild(true); };
+  }
+
+  // --- Shape: character knobs, variations, snapshots
+  const KNOBS = [
+    ["Overall", [["length", "Length", 0.01], ["beam", "Beam", 0.01], ["height", "Height", 0.01]]],
+    ["Bow and stern", [["bowSharp", "Bow sharpness", 0.01], ["sternBlunt", "Stern bluntness", 0.01]]],
+    ["Keel", [["hook", "Hook (bow droop)", 0.01], ["sag", "Arch", 0.01]]],
+    ["Section", [["fullness", "Fullness (diamond ↔ box)", 0.01], ["pinchTop", "Pinch top", 0.01], ["pinchBottom", "Pinch bottom", 0.01]]],
+  ];
+  function tabShape(h, root) {
+    const st = Object.assign({}, G.STYLE_NEUTRAL, h.style || {});
+    h.style = h.style || Object.assign({}, G.STYLE_NEUTRAL);
+    const changed = Object.keys(G.STYLE_NEUTRAL).some((k) => st[k] !== G.STYLE_NEUTRAL[k]);
+    root.insertAdjacentHTML("beforeend", `${group("Character", `<span><button class="mini" id="kReset" ${changed ? "" : "disabled"}>Reset all</button> <button class="mini" id="kBake" ${changed ? "" : "disabled"} title="Write the knobs into the stations, parts and bodies, and set the knobs back to neutral">Bake</button></span>`)}
+      <div class="hint">Reshape the whole hull without touching its stations: the knobs multiply what the stations say. Back at its default, a knob undoes itself exactly. The lock keeps a knob fixed when you make variations.</div>
+      ${KNOBS.map(([g, ks]) => `<div class="kgroup"><div class="kg">${g}</div>${ks.map(([k, label, step]) => {
+        const [lo, hi] = G.STYLE_RANGE[k], neutral = G.STYLE_NEUTRAL[k];
+        return `<div class="knob" data-knob="${k}"><label>${esc(label)}</label><input type="range" min="${lo}" max="${hi}" step="${step}" value="${st[k]}"><output>${(+st[k]).toFixed(2)}</output><button class="mini ${st[k] === neutral ? "dim" : ""}" data-reset="${k}" title="Back to ${neutral}">↺</button><label class="lock" title="Lock for variations"><input type="checkbox" data-lock="${k}" ${S.var.locks[k] ? "checked" : ""}>🔒</label></div>`;
+      }).join("")}</div>`).join("")}
+      ${group("Variations")}
+      <div class="hint">Make alternatives from this hull by moving the unlocked knobs (and, if you like, the parts) at random within a range. The same seed gives the same results.</div>
+      <div class="row"><label>Count <select id="vCount">${[6, 12].map((n) => `<option ${S.var.count === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label>Range <input type="range" id="vRange" min="0.05" max="0.6" step="0.05" value="${S.var.range}"> <span id="vRangeOut">±${Math.round(S.var.range * 100)}%</span></label></div>
+      <div class="row"><label><input type="checkbox" id="vParts" ${S.var.parts ? "checked" : ""}> parts too</label><label>Seed <input type="number" id="vSeed" value="${S.var.seed}" style="width:70px"></label><button class="primary" id="vGo" title="V">Make variations…</button></div>
+      ${group("Snapshots", `<button class="mini" id="snTake">+ Snapshot</button>`)}
+      <div class="hint">Name the hull's current shape to come back to it. Select one and press <kbd>B</kbd> to flip between it and the hull as it is now.</div>
+      <table class="tbl">${(h.snapshots || []).map((sn) => `<tr data-snap="${sn.id}" class="${S.sel.kind === "snap" && S.sel.id === sn.id ? "on" : ""}"><td>${esc(sn.name)}</td><td class="c"><button class="mini" data-restore="${sn.id}">Restore</button> <button class="mini danger" data-sdel="${sn.id}">✕</button></td></tr>`).join("") || `<tr><td class="muted">No snapshots.</td></tr>`}</table>`);
+    let before = null;
+    root.querySelectorAll("[data-knob]").forEach((row) => {
+      const k = row.dataset.knob, inp = row.querySelector("input[type=range]"), out = row.querySelector("output");
+      inp.onpointerdown = () => { before = snapshot(); };
+      inp.oninput = () => { h.style[k] = +inp.value; out.textContent = (+inp.value).toFixed(2); quickRebuild(); };
+      inp.onchange = () => { S.undo.push(before || snapshot()); S.redo = []; before = null; setDirty(true); rebuild(); };
+      row.querySelector("[data-reset]").onclick = () => edit(() => { h.style[k] = G.STYLE_NEUTRAL[k]; });
+      row.querySelector("[data-lock]").onchange = (e) => { S.var.locks[k] = e.target.checked; };
+    });
+    $("#kReset", root).onclick = () => edit(() => { h.style = Object.assign({}, G.STYLE_NEUTRAL); });
+    $("#kBake", root).onclick = () => edit(() => { G.bakeStyle(h); toast("Baked the knobs into the hull."); });
+    $("#vCount", root).onchange = (e) => { S.var.count = +e.target.value; };
+    $("#vRange", root).oninput = (e) => { S.var.range = +e.target.value; $("#vRangeOut").textContent = `±${Math.round(S.var.range * 100)}%`; };
+    $("#vParts", root).onchange = (e) => { S.var.parts = e.target.checked; };
+    $("#vSeed", root).onchange = (e) => { S.var.seed = Math.max(1, Math.round(+e.target.value || 1)); };
+    $("#vGo", root).onclick = variationsDialog;
+    $("#snTake", root).onclick = () => edit(() => { const sn = G.takeSnapshot(h, `Snapshot ${(h.snapshots || []).length + 1}`); S.sel = { kind: "snap", id: sn.id }; });
+    root.querySelectorAll("[data-snap]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("button")) return; S.sel = { kind: "snap", id: tr.dataset.snap }; renderEditor(); });
+    root.querySelectorAll("[data-restore]").forEach((b) => b.onclick = () => edit(() => { G.restoreSnapshot(h, b.dataset.restore); S.ab = null; }));
+    root.querySelectorAll("[data-sdel]").forEach((b) => b.onclick = () => edit(() => { h.snapshots = h.snapshots.filter((x) => x.id !== b.dataset.sdel); }));
+  }
+  // A/B: flip the hull between its current shape and the selected snapshot (not an edit: B again goes back).
+  function applyShape(h, data) {
+    const keep = { id: h.id, name: h.name, snapshots: h.snapshots, exportPath: h.exportPath, shipDesigner: h.shipDesigner };
+    for (const k of Object.keys(h)) delete h[k];
+    Object.assign(h, G.clone(data), keep);
+    for (const k of ["exportPath", "shipDesigner"]) if (h[k] === undefined) delete h[k];
+    G.upgradeHull(h, G.VERSION);
+  }
+  function toggleAB() {
+    const h = hull(); if (!h) return;
+    if (S.ab) { const t = S.P.hulls.find((x) => x.id === S.ab.hullId); if (t) applyShape(t, S.ab.stash); S.ab = null; rebuild(); toast("Back to the current shape."); return; }
+    const snap = (S.sel.kind === "snap" && h.snapshots.find((x) => x.id === S.sel.id)) || h.snapshots[h.snapshots.length - 1];
+    if (!snap) return toast("Take a snapshot first (Shape tab).", true);
+    const stash = G.clone(h); delete stash.snapshots;
+    applyShape(h, snap.data);
+    S.ab = { hullId: h.id, stash };
+    rebuild(); toast(`Showing ${snap.name}. B to go back.`);
+  }
+  function variationsDialog() {
+    const h = hull();
+    const vs = G.variations(h, { count: S.var.count, range: S.var.range, seed: S.var.seed, parts: S.var.parts, locks: S.var.locks });
+    const thumbs = vs.map((v) => { const b = buildHull(v); return S.viewer ? S.viewer.thumbnail(v, b, 220, 150) : ""; });
+    modal(`<h3>Variations of ${esc(h.name)}</h3><p class="muted">Seed ${S.var.seed} · range ±${Math.round(S.var.range * 100)}% · ${Object.keys(S.var.locks).filter((k) => S.var.locks[k]).length} locked. Use replaces this hull's knobs${S.var.parts ? " and parts" : ""}; Keep adds a new hull.</p>
+      <div class="vgrid">${vs.map((v, i) => `<div class="vcell"><img src="${thumbs[i]}" alt=""><div class="row"><span class="muted">#${i + 1}</span><button class="mini" data-use="${i}">Use</button><button class="mini" data-keep="${i}">Keep</button></div></div>`).join("")}</div>
+      <div class="btns"><button id="vPrev">◀ Seed ${Math.max(1, S.var.seed - 1)}</button><button id="vNext">Seed ${S.var.seed + 1} ▶</button><span style="flex:1"></span><button data-close>Close</button></div>`);
+    document.querySelectorAll("[data-use]").forEach((b) => b.onclick = () => { const v = vs[+b.dataset.use]; closeModal(); edit(() => { h.style = v.style; if (S.var.parts) h.parts = v.parts; }); toast(`Using variation #${+b.dataset.use + 1}.`); });
+    document.querySelectorAll("[data-keep]").forEach((b) => b.onclick = () => { const i = +b.dataset.keep, v = vs[i]; edit(() => { const c = G.duplicateHull(S.P, Object.assign(G.clone(h), { style: v.style, parts: S.var.parts ? v.parts : h.parts })); c.name = G.uniqueName(S.P, `${h.name}_V${S.var.seed}-${i + 1}`); S.P.hulls.push(c); }, { keepEditor: true }); toast(`Kept variation #${i + 1} as a new hull.`); });
+    $("#vPrev").onclick = () => { S.var.seed = Math.max(1, S.var.seed - 1); variationsDialog(); };
+    $("#vNext").onclick = () => { S.var.seed += 1; variationsDialog(); };
+  }
+
+  // --- Bodies: pods, booms, prongs, nacelles (their own lofts)
+  function tabBodies(h, root) {
+    const bd = S.sel.kind === "body" && h.bodies.find((x) => x.id === S.sel.id);
+    root.insertAdjacentHTML("beforeend", `${group("Bodies")}
+      <div class="hint">Lofted bodies beside the main hull, each with its own stations: split prows, twin booms, side pods, nacelles. Place, rotate and mirror them like parts; edit their stations in the Hull tab.</div>
+      <div class="addrow">${[["pod", "Pod"], ["boom", "Boom"], ["prong", "Prong"], ["nacelle", "Nacelle"]].map(([k, l]) => `<button data-addb="${k}">+ ${l}</button>`).join("")}</div>
+      <table class="tbl"><tr><th>Name</th><th>Stations</th><th>Position</th><th class="c">Mirror</th></tr>${h.bodies.map((x) => `<tr data-body="${x.id}" class="${bd === x ? "on" : ""}"><td>${esc(x.name)}</td><td>${x.stations.length}</td><td class="muted">${fmt(x.pos.X)}, ${fmt(x.pos.Y)}, ${fmt(x.pos.Z)}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bodies.</td></tr>`}</table>`);
+    root.querySelectorAll("[data-addb]").forEach((b) => b.onclick = () => edit(() => {
+      const kind = b.dataset.addb;
+      const front = Math.max(...h.stations.map((s) => s.x));
+      const at = { pod: { X: -100, Y: 260, Z: 0 }, boom: { X: -300, Y: 240, Z: 0 }, prong: { X: front - 60, Y: 70, Z: 0 }, nacelle: { X: -400, Y: 280, Z: -40 } }[kind];
+      const nb = G.newBody(kind, at); nb.name = uniq(h.bodies.map((x) => x.name), nb.name);
+      h.bodies.push(nb); S.sel = { kind: "body", id: nb.id };
+    }));
+    root.querySelectorAll("[data-body]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "body", id: tr.dataset.body }; renderEditor(); drawView(); });
+    if (!bd) return;
+    mount(root, [
+      group(bd.name, `<span><button class="mini" id="bStations">Edit stations</button> <button class="mini" id="bDup">Duplicate</button> <button class="mini danger" id="bDel">Delete</button></span>`),
+      field("Name", bd, "name", "text", { rerender: true }),
+      field("Layer", bd, "layer", "select", { options: G.LAYERS, rerender: true }),
+      vecField("Position", bd, "pos", { step: 10, hint: "Where the body's origin (station X 0) sits, cm. Drag the gizmo in the view too." }),
+      vecField("Rotation", bd, "rot", { keys: ["Pitch", "Yaw", "Roll"], step: 5, hint: "Degrees, about the body's origin" }),
+      field("Mirror", bd, "mirror", "check", { hint: "Also build it on the other side (it must be off the centreline)" }),
+      field("Sides", bd, "sides", "select", { options: [4, 6, 8, 10, 12, 16], numeric: true, rerender: true }),
+    ]);
+    $("#bStations", root).onclick = () => { S.target = bd.id; S.tab = "hull"; S.sel = {}; renderEditor(); drawView(); };
+    $("#bDup", root).onclick = () => edit(() => { const c = G.clone(bd); c.id = G.newId("bd"); c.name = uniq(h.bodies.map((x) => x.name), bd.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - 150 }); for (const s of c.stations) s.id = G.newId("st"); h.bodies.push(c); S.sel = { kind: "body", id: c.id }; });
+    $("#bDel", root).onclick = () => edit(() => { h.bodies = h.bodies.filter((x) => x !== bd); for (const e of h.engines) if (e.body === bd.id) e.body = null; S.sel = {}; });
+  }
+  const uniq = (names, base) => { const t = new Set(names); let n = base, i = 2; while (t.has(n)) n = base + " " + i++; return n; };
+
+  // --- Parts: blocks, fins, sponsons, wedges, cylinders, curved fins, struts, rings, plates; arrays, layers, groups
+  const PART_ADD = [["block", "Superstructure"], ["box", "Box"], ["wedge", "Wedge"], ["plate", "Plate"], ["fin", "Fin"], ["curvedFin", "Curved fin"], ["sponson", "Sponson"], ["cylinder", "Cylinder"], ["strut", "Strut"], ["ring", "Ring / arch"]];
+  function tabParts(h, root) {
+    const p = S.sel.kind === "part" && h.parts.find((x) => x.id === S.sel.id);
+    root.insertAdjacentHTML("beforeend", `${group("Parts")}
+      <div class="hint">Pieces on the hull, each a separate closed shell (no booleans); hardpoints can go on them. Parts in a group move together. Arrays repeat a part along a line, round the hull, or along its top or side.</div>
+      <div class="addrow">${PART_ADD.map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join("")}</div>
+      <table class="tbl"><tr><th>Name</th><th>Kind</th><th>Layer</th><th>Group</th><th class="c">×</th><th class="c">Mir</th></tr>${h.parts.map((x) => `<tr data-part="${x.id}" class="${p === x ? "on" : ""}"><td>${esc(x.name)}</td><td>${x.kind}</td><td class="muted">${esc(x.layer || "")}</td><td class="muted">${esc(x.group || "")}</td><td class="c">${x.array && x.array.count > 1 ? x.array.count : ""}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No parts.</td></tr>`}</table>`);
+    root.querySelectorAll("[data-add]").forEach((bt) => bt.onclick = () => edit(() => {
+      const bb = build(), top = bb && bb.faces.length ? Math.max(...bb.faces.filter((f) => f.src === "hull").flatMap((f) => f.pts.map((q) => q[2]))) : 100;
+      const kind = bt.dataset.add;
+      const at = { block: { X: -100, Y: 0, Z: top }, fin: { X: -400, Y: 0, Z: top + 40 }, curvedFin: { X: -400, Y: 0, Z: top + 80 }, sponson: { X: 0, Y: 160, Z: 0 }, ring: { X: -200, Y: 0, Z: 0 } }[kind] || { X: 0, Y: 0, Z: top };
+      const np = G.newPart(kind, at);
+      np.name = uniq(h.parts.map((x) => x.name), np.name);
+      h.parts.push(np); S.sel = { kind: "part", id: np.id };
+    }));
+    root.querySelectorAll("[data-part]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "part", id: tr.dataset.part }; renderEditor(); drawView(); });
+    if (!p) return;
+    const k = p.kind, boxy = ["box", "block", "fin", "sponson", "wedge", "plate"].includes(k);
+    const groups = [...new Set(h.parts.map((x) => x.group).filter(Boolean))];
+    mount(root, [
+      group(p.name, `<span><button class="mini" id="dupPart">Duplicate</button> <button class="mini" id="libPart" title="Save this part (and its group) in the library">→ Library</button> <button class="mini danger" id="delPart">Delete</button></span>`),
+      field("Name", p, "name", "text", { rerender: true }),
+      field("Kind", p, "kind", "select", { options: G.PART_KINDS, rerender: true, after: (v) => { const d = G.newPart(v); for (const key of ["radius2", "segments", "bend", "arc", "from", "to"]) if (d[key] !== undefined && p[key] === undefined) p[key] = G.clone(d[key]); } }),
+      field("Layer", p, "layer", "select", { options: G.LAYERS, rerender: true, hint: "Hide or lock a whole layer in the view (it still counts for hardpoints and export)" }),
+      `<div class="f" title="Parts with the same group move together in the view"><label>Group</label><input type="text" id="pGroup" list="pGroups" value="${esc(p.group || "")}"><datalist id="pGroups">${groups.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></div>`,
+      k === "strut" ? vecField("From", p, "from", { step: 10 }) : vecField("Position (centre)", p, "pos", { step: 10, hint: "cm, game axes: X forward, Y right, Z up. Drag the gizmo in the view too." }),
+      k === "strut" ? vecField("To", p, "to", { step: 10 }) : "",
+      k === "strut" ? vecField("Thickness", p, "size", { keys: ["Y", "Z"], step: 2, hint: "Width and depth of the strut" }) : vecField(k === "ring" ? "Tube length, diameter, tube depth" : k === "cylinder" ? "Length, diameter Y, diameter Z" : "Size", p, "size", { step: 10, hint: "Length (X), width (Y), height (Z), before taper and rotation" }),
+      boxy || k === "curvedFin" ? field("Top taper X", p, "taperX", "number", { step: 0.05, min: 0, hint: "The top's (or tip's) length as a share of the bottom's" }) : "",
+      boxy ? field("Top taper Y", p, "taperY", "number", { step: 0.05, min: 0, hint: "The top face's width as a share of the bottom's (0: a wedge)" }) : "",
+      boxy || k === "curvedFin" ? field("Sweep", p, "sweep", "number", { step: 10, hint: "cm the top shifts along X (negative: raked back)" }) : "",
+      k === "curvedFin" ? field("Bend (°)", p, "bend", "number", { step: 5, hint: "How far the fin curls back along its height" }) : "",
+      k === "cylinder" ? field("End radius (× start)", p, "radius2", "number", { step: 0.05, min: 0, hint: "0: a cone, 1: a cylinder, over 1: a flared nozzle" }) : "",
+      k === "ring" ? field("Arc (°)", p, "arc", "number", { step: 10, min: 10, max: 360, hint: "360 a full ring; less, an arch centred on the top" }) : "",
+      ["cylinder", "curvedFin", "strut", "ring"].includes(k) ? field("Segments", p, "segments", "number", { step: 1, min: 3, max: 64 }) : "",
+      k === "strut" ? "" : vecField("Rotation", p, "rot", { keys: ["Pitch", "Yaw", "Roll"], step: 5, hint: "Degrees, Unreal rotator about the part's centre" }),
+      field("Mirror", p, "mirror", "check", { hint: "Also build it on the other side (it must be off the centreline)" }),
+      group("Array"),
+      arrayFields(h, p),
+    ]);
+    $("#pGroup", root).onchange = (e) => edit(() => { p.group = e.target.value.trim(); }, { keepEditor: true });
+    root.querySelector("#delPart").onclick = () => edit(() => { h.parts = h.parts.filter((x) => x !== p); S.sel = {}; });
+    root.querySelector("#dupPart").onclick = () => edit(() => { const c = G.clone(p); c.id = G.newId("pt"); c.name = uniq(h.parts.map((x) => x.name), p.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - 100 }); h.parts.push(c); S.sel = { kind: "part", id: c.id }; });
+    root.querySelector("#libPart").onclick = () => savePieceDialog(h, p);
+    bindArray(root, h, p);
+  }
+  function arrayFields(h, p) {
+    const A = p.array || { kind: "none", count: 1 };
+    const kind = p.array && p.array.count > 1 ? A.kind : "none";
+    return `<div class="f"><label>Repeat</label><select id="arKind">${[["none", "No array"], ["line", "Along a line"], ["ring", "Round the hull (X axis)"], ["spine", "Along the hull's surface"]].map(([v, l]) => `<option value="${v}" ${kind === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      ${kind === "none" ? "" : `<div class="f"><label>Count</label><input type="number" id="arCount" min="2" max="64" value="${A.count}"></div>`}
+      ${kind === "line" ? `<div class="f"><label>Step (cm)</label><div class="vec">${["X", "Y", "Z"].map((a) => `<input type="number" data-ar="${a}" value="${(A.step || {})[a] ?? 0}" step="10">`).join("")}</div></div>
+        <div class="f"><label>Turn each (°)</label><input type="number" id="arRot" value="${A.rotStep || 0}" step="5"></div>` : ""}
+      ${kind === "ring" ? `<div class="f" title="The Z of the axis the copies go round (X runs through it)"><label>Axis Z (cm)</label><input type="number" id="arAxis" value="${A.axisZ || 0}" step="10"></div>` : ""}
+      ${kind === "spine" ? `<div class="f"><label>From X → to X</label><div class="vec"><input type="number" id="arFrom" value="${A.from ?? p.pos.X}" step="10"><input type="number" id="arTo" value="${A.to ?? p.pos.X - 400}" step="10"></div></div>
+        <div class="f"><label>Surface</label><select id="arSurf">${["top", "side", "bottom"].map((s) => `<option ${A.surface === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>` : ""}
+      ${kind === "none" ? "" : `<div class="f" title="Each copy is this much bigger (+) or smaller (-) than the last"><label>Scale step</label><input type="number" id="arScale" value="${A.scaleStep || 0}" step="0.05"></div>`}`;
+  }
+  function bindArray(root, h, p) {
+    const set = (fn) => edit(() => { p.array = Object.assign({ kind: "line", count: 3, step: { X: -100, Y: 0, Z: 0 } }, p.array || {}); fn(p.array); }, { keepEditor: true });
+    const kEl = $("#arKind", root);
+    kEl.onchange = () => edit(() => {
+      if (kEl.value === "none") { delete p.array; return; }
+      const prev = p.array || {};
+      p.array = Object.assign({ count: Math.max(3, prev.count || 3), step: prev.step || { X: -Math.max(60, Math.round((p.size?.X || 100) * 1.2)), Y: 0, Z: 0 }, axisZ: 0, from: p.pos.X, to: p.pos.X - 400, surface: "top", scaleStep: 0, rotStep: 0 }, prev, { kind: kEl.value });
+    });
+    const n = (id, fn) => { const el = $(id, root); if (el) el.onchange = () => { const v = parseFloat(el.value); if (Number.isFinite(v)) set((A) => fn(A, v)); }; };
+    n("#arCount", (A, v) => { A.count = Math.max(1, Math.min(64, Math.round(v))); });
+    n("#arRot", (A, v) => { A.rotStep = v; });
+    n("#arAxis", (A, v) => { A.axisZ = v; });
+    n("#arFrom", (A, v) => { A.from = v; });
+    n("#arTo", (A, v) => { A.to = v; });
+    n("#arScale", (A, v) => { A.scaleStep = v; });
+    root.querySelectorAll("[data-ar]").forEach((el) => el.onchange = () => { const v = parseFloat(el.value); if (Number.isFinite(v)) set((A) => { A.step = Object.assign({}, A.step, { [el.dataset.ar]: v }); }); });
+    const sf = $("#arSurf", root); if (sf) sf.onchange = () => set((A) => { A.surface = sf.value; });
+  }
+
+  // --- Library: pieces to drop onto any hull
+  function allPieces() { return G.starterPieces().map((p) => Object.assign(p, { starter: true, id: "starter-" + G.safeName(p.name) })).concat(S.library); }
+  function tabLibrary(h, root) {
+    const pieces = allPieces();
+    const sel = S.sel.kind === "piece" && pieces.find((p) => p.id === S.sel.id);
+    root.insertAdjacentHTML("beforeend", `${group("Library")}
+      <div class="hint">Pieces you can drop onto any hull: pick one, then click the hull where it goes. It snaps to the surface and turns to face out of it; off the centreline it's mirrored (hold <kbd>Alt</kbd> while clicking to place one side only). Save your own from the Parts or Bodies tab (→ Library). Your pieces are kept for every project.</div>
+      <table class="tbl"><tr><th>Piece</th><th>Contents</th><th></th></tr>${pieces.map((p) => `<tr data-piece="${p.id}" class="${sel === p ? "on" : ""}"><td>${esc(p.name)}${p.starter ? ' <span class="pill">starter</span>' : ""}</td><td class="muted">${p.parts.length} part${p.parts.length === 1 ? "" : "s"}${p.bodies.length ? `, ${p.bodies.length} bod${p.bodies.length === 1 ? "y" : "ies"}` : ""}</td><td class="c">${p.starter ? "" : `<button class="mini danger" data-pdel="${p.id}">✕</button>`}</td></tr>`).join("")}</table>
+      <div class="row" style="margin-top:8px"><button id="placeBtn" class="${S.placeMode ? "on" : ""}" ${sel ? "" : "disabled"}>${S.placeMode ? "Click the hull… (Esc)" : "Place on the hull"}</button></div>`);
+    root.querySelectorAll("[data-piece]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("button")) return; S.sel = { kind: "piece", id: tr.dataset.piece }; renderEditor(); });
+    root.querySelectorAll("[data-pdel]").forEach((b) => b.onclick = () => { S.library = S.library.filter((p) => p.id !== b.dataset.pdel); saveLibrary(); renderEditor(); });
+    $("#placeBtn", root).onclick = () => setPlaceMode(S.placeMode ? null : sel.id);
+  }
+  function setPlaceMode(id) { S.placeMode = id; S.viewer && S.viewer.setPlacing(!!id); vmsg(id ? "Click the hull where the piece goes (Alt: one side only). Esc to stop." : null); if (S.tab === "library") renderEditor(); }
+  function savePieceDialog(h, p) {
+    const mates = p.group ? h.parts.filter((x) => x.group === p.group) : [p];
+    modal(`<h3>Save to the library</h3><p class="muted">${mates.length} part${mates.length === 1 ? "" : "s"}${p.group ? ` (group ${esc(p.group)})` : ""}. The piece's origin is the bottom centre of ${mates.length === 1 ? "the part" : "the group"}; place it on any hull from the Library tab.</p>
+      <div class="f"><label>Name</label><input type="text" id="pcName" value="${esc(p.group || p.name)}"></div>
+      <div class="btns"><button data-close>Cancel</button><button class="primary" id="pcSave">Save</button></div>`);
+    $("#pcSave").onclick = () => {
+      const xs = mates.map((x) => x.pos.X), ys = mates.map((x) => x.pos.Y), zs = mates.map((x) => x.pos.Z - (x.size?.Z || 0) / 2);
+      const origin = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.min(...zs)];
+      const pc = G.pieceFrom(h, $("#pcName").value.trim() || p.name, mates.map((x) => x.id), [], origin);
+      S.library.push(pc); saveLibrary(); closeModal(); toast(`Saved ${pc.name} in the library.`);
+    };
+  }
+  async function loadLibrary() { try { const r = await window.native.libLoad(); S.library = (r && Array.isArray(r.pieces)) ? r.pieces : []; } catch (e) { S.library = []; } }
+  function saveLibrary() { window.native.libSave({ format: "de-hull-blockout-library", version: 1, pieces: S.library }); }
+
+  // --- Reference: an OBJ underlay to trace over and fit stations to
+  function tabReference(h, root) {
+    const r = h.ref;
+    const rt = refTrisOf(h);
+    root.insertAdjacentHTML("beforeend", `${group("Reference", r ? `<button class="mini danger" id="refClear">Remove</button>` : "")}
+      <div class="hint">A model to trace over, shown as a ghost: an OBJ, such as a converted EVE hull from <code>Pictures\\Eveonline_model_ref</code>. It's only a guide: it never goes into the export, and fitting sets values you can change.</div>
+      <div class="row"><button id="refPick">${r ? "Change…" : "Load an OBJ…"}</button>${r ? `<span class="muted" title="${esc(r.path)}">${esc(r.path.split(/[\\/]/).pop())}</span>` : ""}</div>`);
+    $("#refPick", root).onclick = async () => {
+      const p = await window.native.pickPath({ title: "Reference model (OBJ)", defaultPath: (r && r.path) || (await window.native.refDir()) || undefined, filters: [{ name: "Wavefront OBJ", extensions: ["obj"] }] });
+      if (!p) return;
+      edit(() => { h.ref = Object.assign({ scale: 1, offset: { X: 0, Y: 0, Z: 0 }, yaw: 0, flip: false, axes: "eve", opacity: 0.25, visible: true }, r || {}, { path: p }); });
+    };
+    if (!r) return;
+    $("#refClear", root).onclick = () => edit(() => { h.ref = null; });
+    const bnd = rt ? G.refBounds(rt) : null;
+    const hullLen = (() => { const e = G.effectiveStations(h); return e.length ? Math.max(...e.map((s) => s.x)) - Math.min(...e.map((s) => s.x)) : 0; })();
+    mount(root, [
+      field("Show", r, "visible", "check"),
+      field("Opacity", r, "opacity", "number", { step: 0.05, min: 0.05, max: 1 }),
+      field("Axes", r, "axes", "select", { options: [["eve", "EVE (Y up, length along Z, metres)"], ["game", "Game (X forward, Z up, cm)"]], rerender: true }),
+      field("Scale", r, "scale", "number", { step: 0.05, min: 0.001, rerender: true, hint: "On top of the axes' units (EVE: 1 unit = 100 cm)" }),
+      vecField("Offset (cm)", r, "offset", { step: 10 }),
+      field("Yaw (°)", r, "yaw", "number", { step: 90 }),
+      field("Flip end for end", r, "flip", "check", { rerender: true, hint: "If the reference's bow points aft" }),
+      bnd ? `<div class="derived"><h4>Reference</h4><div class="r"><span>Length × beam × height</span><b>${fmt(bnd.max[0] - bnd.min[0])} × ${fmt(bnd.max[1] - bnd.min[1])} × ${fmt(bnd.max[2] - bnd.min[2])} cm</b></div><div class="r"><span>Triangles</span><b>${(rt.F.length / 3).toLocaleString("en-US")}</b></div><div class="r"><span>This hull's length</span><b>${fmt(hullLen)} cm</b></div></div>` : `<div class="hint">Reading…</div>`,
+      group("Fit"),
+      `<div class="row"><button id="refMatch" ${bnd ? "" : "disabled"} title="Scale the reference so it's as long as this hull, its bow at the hull's bow">Match this hull's length</button></div>
+       <div class="row"><label>Stations <input type="number" id="fitN" value="${Math.max(5, h.stations.length)}" min="2" max="40" style="width:60px"></label><label><input type="checkbox" id="fitProf" checked> profiles too</label><button class="primary" id="fitAll" ${bnd ? "" : "disabled"}>Fit the main hull</button></div>
+       <div class="hint">Fitting replaces the main hull's stations with ones cut from the reference (evenly spaced, bow first) and sets the character knobs back to neutral. Undo puts them back. To fit one station, select it in the Hull tab.</div>`,
+    ]);
+    $("#refMatch", root).onclick = () => edit(() => {
+      const L = bnd.max[0] - bnd.min[0]; if (L <= 0 || hullLen <= 0) return;
+      r.scale = +(r.scale * hullLen / L).toFixed(4);
+      const e = G.effectiveStations(h), bow = Math.max(...e.map((s) => s.x));
+      const rt2 = G.refTris(S.refCache.get(r.path), Object.assign({}, r, { offset: { X: 0, Y: 0, Z: 0 } })), b2 = G.refBounds(rt2);
+      r.offset = { X: Math.round(bow - b2.max[0]), Y: 0, Z: Math.round(-(b2.min[2] + b2.max[2]) / 2) };
+    });
+    $("#fitAll", root).onclick = () => {
+      const n = Math.max(2, Math.min(40, Math.round(+$("#fitN").value || 5))), prof = $("#fitProf").checked;
+      const K = Math.max(4, Math.round(h.sides / 2) * 2);
+      const st = G.fitStations(rt, n, K, { profile: prof, symmetric: h.symmetric !== false });
+      if (st.length < 2) return toast("The reference didn't give two stations.", true);
+      edit(() => { h.stations = st; h.style = Object.assign({}, G.STYLE_NEUTRAL); S.target = null; });
+      toast(`Fitted ${st.length} stations.`);
+    };
+  }
+
+  // --- Arcs of fire
+  function tabArcs(h, root, b) {
+    const a = S.sel.kind === "arc" && h.arcs.find((x) => x.id === S.sel.id);
+    const placedOf = (arc) => b.hardpoints.filter((x) => x.arcId === arc.id);
+    const sym = h.symmetric !== false;
+    root.insertAdjacentHTML("beforeend", `${group("Arcs of fire", `<button class="mini" id="addArc">+ Arc</button>`)}
+      <div class="hint">Each arc asks for hardpoints that can fire across it. The solver puts each where the hull blocks the least of the arc, then cuts a square socket there (or raises a platform when no face is flat and big enough).${sym ? "" : " This hull isn't symmetric: hardpoints are placed one by one, not in mirrored pairs."}</div>
+      <table class="tbl"><tr><th>Name</th><th>Dir</th><th>Spread</th><th>Size</th><th class="c">Placed</th></tr>${h.arcs.map((x) => {
+        const pl = placedOf(x), cov = pl.length ? pl.reduce((s, q) => s + q.coverage, 0) / pl.length : 0, want = x.count * (x.mirror && sym && !G.selfSymmetric(x) ? 2 : 1);
+        return `<tr data-arc="${x.id}" class="${a === x ? "on" : ""} ${x.enabled !== false && pl.length < want ? "err" : ""}"><td>${x.enabled === false ? "<s>" : ""}${esc(x.name)}${x.enabled === false ? "</s>" : ""}</td><td>${esc(x.dir)}</td><td>${x.h}° × ${x.v}°</td><td>${G.SIZE_SHORT[x.size]} ${esc(x.type.replace("_Hardpoint", ""))}</td><td class="c">${pl.length}/${want}${pl.length ? ` <span class="muted">${Math.round(cov * 100)}%</span>` : ""}</td></tr>`;
+      }).join("") || `<tr><td colspan="5" class="muted">No arcs: add one.</td></tr>`}</table>`);
+    root.querySelector("#addArc").onclick = () => edit(() => { const na = G.newArc(uniqueArcName(h, "Turret"), "Dorsal"); h.arcs.push(na); S.sel = { kind: "arc", id: na.id }; });
+    root.querySelectorAll("[data-arc]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "arc", id: tr.dataset.arc }; renderEditor(); drawView(); if (S.heat) computeHeat(); });
+    if (!a) return;
+    const side = G.sideOf(S.P.settings, a.size);
+    mount(root, [
+      group(a.name, `<span><button class="mini" id="dupArc">Duplicate</button> <button class="mini danger" id="delArc">Delete</button></span>`),
+      field("Name", a, "name", "text", { rerender: true, hint: "Socket names are <Arc>_<Type><NN>; a Port arc's mirror twin is named Starboard" }),
+      field("Enabled", a, "enabled", "check", { rerender: true }),
+      field("Direction", a, "dir", "select", { options: Object.keys(G.DIRECTIONS).concat(["Custom"]), rerender: true, after: (v) => { if (G.DIRECTIONS[v]) [a.yaw, a.pitch] = G.DIRECTIONS[v]; } }),
+      field("Yaw (centre)", a, "yaw", "number", { step: 5, min: -180, max: 180, hint: "Degrees about Z: 0 forward, 90 starboard, -90 port, 180 aft", after: () => { a.dir = "Custom"; }, rerender: true }),
+      field("Pitch (centre)", a, "pitch", "number", { step: 5, min: -90, max: 90, hint: "Degrees of elevation: a dorsal turret's 0-90 degree arc is centred at 45", after: () => { a.dir = "Custom"; }, rerender: true }),
+      field("Horizontal spread", a, "h", "number", { step: 5, min: 0, max: 360, hint: "Degrees round (yaw), e.g. 270 for a dorsal turret, 15 for a spinal mount" }),
+      field("Vertical spread", a, "v", "number", { step: 5, min: 0, max: 180, hint: "Degrees of elevation" }),
+      field("Size class", a, "size", "select", { options: G.SIZES.map((z) => [z, `${z.replace("_Weapon", "")} (${G.sideOf(S.P.settings, z)} cm socket)`]), rerender: true, hint: "The game's weapon size: sets the square socket's side (Settings: grid unit × size units) and the hardpoint's max weapon size" }),
+      field("Hardpoint type", a, "type", "select", { options: G.TYPES.map((t) => [t, t.replace("_Hardpoint", "")]), rerender: true }),
+      field("Count", a, "count", "number", { min: 0, max: 32, rerender: true, hint: "Hardpoints on this arc. With Mirror on a sided arc (Port...), each gets a twin on the other side: Count is per side" }),
+      field("Priority", a, "priority", "number", { hint: "Higher places first and gets the better spots; ties go to the bigger size" }),
+      field("Mirror", a, "mirror", "check", { rerender: true, hint: "Keep the ship symmetric: off-centreline hardpoints come in mirrored pairs" }),
+      `<div class="derived"><h4>Placement</h4>
+        <div class="r"><span>Socket</span><b>${side} × ${side} cm, ${fmt(side * S.P.settings.socketDepth)} cm deep</b></div>
+        ${placedOf(a).map((x) => `<div class="r"><span><button class="link" data-hp="${esc(x.name)}">${esc(x.name)}</button> <span class="pill ${x.mode}">${x.mode}</span>${x.pinned ? ' <span class="pill">pinned</span>' : ""}</span><b><span class="cov ${x.coverage < 0.5 ? "lo" : ""}" style="width:${Math.round(x.coverage * 50)}px"></span>${Math.round(x.coverage * 100)}%</b></div>`).join("") || `<div class="note">Nothing placed.</div>`}
+        ${b.problems.filter((p) => p.arcId === a.id).map((p) => `<div class="note" style="color:#f3d27a">${esc(p.msg)}</div>`).join("")}
+        <div class="row" style="margin-top:8px"><button id="pinBtn" class="${S.pinMode ? "on" : ""}" title="Click the hull to put one of this arc's hardpoints there; the solver places the rest round it">${S.pinMode ? "Click the hull… (Esc)" : "Pin by clicking the hull"}</button>
+        ${h.pins.some((p) => p.arcId === a.id) ? `<button id="clearPins" class="danger">Clear pins (${h.pins.filter((p) => p.arcId === a.id).length})</button>` : ""}</div>
+      </div>`,
+    ]);
+    root.querySelector("#delArc").onclick = () => edit(() => { h.arcs = h.arcs.filter((x) => x !== a); h.pins = h.pins.filter((p) => p.arcId !== a.id); S.sel = {}; });
+    root.querySelector("#dupArc").onclick = () => edit(() => { const c = Object.assign(G.clone(a), { id: G.newId("arc"), name: uniqueArcName(h, a.name) }); h.arcs.push(c); S.sel = { kind: "arc", id: c.id }; });
+    root.querySelector("#pinBtn").onclick = () => setPinMode(!S.pinMode);
+    const cp = root.querySelector("#clearPins"); if (cp) cp.onclick = () => edit(() => { h.pins = h.pins.filter((p) => p.arcId !== a.id); });
+    root.querySelectorAll("[data-hp]").forEach((x) => x.onclick = () => { S.sel = { kind: "hardpoint", id: x.dataset.hp }; S.tab = "hardpoints"; renderEditor(); drawView(); });
+  }
+  function uniqueArcName(h, base) { const t = new Set(h.arcs.map((a) => a.name)); let n = base, i = 2; while (t.has(n)) n = base + i++; return n; }
+  function setPinMode(on) { S.pinMode = on; S.viewer && S.viewer.setPlacing(on); vmsg(on ? "Click the hull where this arc's hardpoint should go. Esc to stop." : null); if (S.tab === "arcs") renderEditor(); }
+
+  // --- Engines: keep-out boxes and engine sockets
+  function tabEngines(h, root, b) {
+    const e = (S.sel.kind === "engine" && h.engines.find((x) => x.id === S.sel.id)) || h.engines[0];
+    root.insertAdjacentHTML("beforeend", `${group("Engines", `<button class="mini" id="addEng">+ Engine</button>`)}
+      <div class="hint">Engines are separate models attached in post at their sockets: the first is <b>EngineSocket</b>, the rest EngineSocket_02, _03 and so on. Each sits at the stern of the main hull or of a body, and its box is kept clear of hardpoints. A mirrored engine off the centreline gets a twin.</div>
+      <table class="tbl"><tr><th>Name</th><th>On</th><th>Y, Z</th><th>W × H</th><th class="c">Mir</th></tr>${h.engines.map((x) => `<tr data-eng="${x.id}" class="${e === x ? "on" : ""}"><td>${x.enabled ? "" : "<s>"}${esc(x.name)}${x.enabled ? "" : "</s>"}</td><td class="muted">${x.body ? esc((h.bodies.find((bd) => bd.id === x.body) || {}).name || "?") : "Main hull"}</td><td class="muted">${fmt(x.Y)}, ${fmt(x.Z)}</td><td class="muted">${fmt(x.width)} × ${fmt(x.height)}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No engines.</td></tr>`}</table>`);
+    $("#addEng", root).onclick = () => edit(() => { const ne = G.newEngine({ name: uniq(h.engines.map((x) => x.name), "Engine"), Y: 120, width: 80, height: 80, mirror: true }); h.engines.push(ne); S.sel = { kind: "engine", id: ne.id }; });
+    root.querySelectorAll("[data-eng]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "engine", id: tr.dataset.eng }; renderEditor(); drawView(); });
+    if (!e) return;
+    mount(root, [
+      group(e.name, `<button class="mini danger" id="delEng">Delete</button>`),
+      field("Name", e, "name", "text", { rerender: true }),
+      field("Enabled", e, "enabled", "check", { rerender: true }),
+      field("On", e, "body", "select", { options: [["", "Main hull"]].concat(h.bodies.map((bd) => [bd.id, bd.name])), nullable: true, rerender: true }),
+      field("Y (offset)", e, "Y", "number", { step: 10 }),
+      field("Z (offset)", e, "Z", "number", { step: 10 }),
+      field("Length (from the stern)", e, "length", "number", { step: 10, min: 0 }),
+      field("Width", e, "width", "number", { step: 10, min: 0 }),
+      field("Height", e, "height", "number", { step: 10, min: 0 }),
+      field("Mirror", e, "mirror", "check", { rerender: true }),
+      `<div class="row" style="margin-top:8px"><button id="fitEngine" ${e.body ? "disabled" : ""}>Fit to the stern station</button></div>`,
+      `<div class="derived"><h4>Sockets</h4>${(b.engines || []).map((s) => `<div class="r"><span>${esc(s.Name)}</span><b>${fmt(s.Location.X)}, ${fmt(s.Location.Y)}, ${fmt(s.Location.Z)}</b></div>`).join("") || `<div class="note">None.</div>`}</div>`,
+    ]);
+    $("#delEng", root).onclick = () => edit(() => { h.engines = h.engines.filter((x) => x !== e); S.sel = {}; });
+    $("#fitEngine", root).onclick = () => edit(() => {
+      const st = h.stations.slice().sort((a, c) => a.x - c.x)[0];
+      if (!st) return;
+      e.width = Math.round(st.w * 0.9); e.height = Math.round(st.h * 0.9); e.Z = st.z; e.Y = 0; e.enabled = true;
+    });
+  }
+
+  // --- Placed hardpoints (what the export carries)
+  function tabHardpoints(h, root, b) {
+    const sel = S.sel.kind === "hardpoint" && b.hardpoints.find((x) => x.name === S.sel.id);
+    root.insertAdjacentHTML("beforeend", `${group("Hardpoints", `<button class="mini" id="copySockets" title="The Sockets and WeaponHardpoints arrays, ready to paste into a DE::ShipClass">Copy for ShipClass</button>`)}
+      <table class="tbl"><tr><th>Socket</th><th>Size</th><th>Type</th><th>Mount</th><th class="c">Cover</th></tr>${b.hardpoints.map((x) => `<tr data-hp="${esc(x.name)}" class="${sel === x ? "on" : ""}"><td>${esc(x.name)}</td><td>${G.SIZE_SHORT[x.size]}</td><td>${esc(x.type.replace("_Hardpoint", ""))}</td><td><span class="pill ${x.mode}">${x.mode}</span></td><td class="c">${Math.round(x.coverage * 100)}%</td></tr>`).join("") || `<tr><td colspan="5" class="muted">None placed: add arcs.</td></tr>`}</table>
+      ${(b.engines || []).length ? `<div class="hint">Plus ${b.engines.map((s) => `<b>${esc(s.Name)}</b>`).join(", ")}.</div>` : ""}`);
+    root.querySelectorAll("[data-hp]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "hardpoint", id: tr.dataset.hp }; renderEditor(); drawView(); });
+    root.querySelector("#copySockets").onclick = () => {
+      const sc = G.sidecar(h, b, S.P.settings);
+      navigator.clipboard.writeText(JSON.stringify({ Sockets: sc.Sockets, WeaponHardpoints: sc.WeaponHardpoints }, null, 2)).then(() => toast("Copied the Sockets and WeaponHardpoints arrays."));
+    };
+    if (!sel) return;
+    const L = sel.socket.Location, R = sel.socket.Rotation;
+    root.insertAdjacentHTML("beforeend", `<div class="derived"><h4>${esc(sel.name)}</h4>
+      <div class="r"><span>Arc</span><b>${esc(sel.arc)}${sel.mirrored ? " (mirrored)" : ""}</b></div>
+      <div class="r"><span>Location (cm)</span><b>${fmt(L.X)}, ${fmt(L.Y)}, ${fmt(L.Z)}</b></div>
+      <div class="r"><span>Rotation (P, Y, R)</span><b>${fmt(R.Pitch)}, ${fmt(R.Yaw)}, ${fmt(R.Roll)}</b></div>
+      <div class="r"><span>Socket</span><b>${sel.side} cm, ${sel.mode === "platform" ? "on a raised platform" : "cut into the face"}</b></div>
+      <div class="r"><span>Coverage</span><b>${Math.round(sel.coverage * 100)}% of the arc</b></div>
+      <div class="note">The socket's Z points out of the hull, X toward the arc's centre.</div>
+      <div class="row" style="margin-top:6px"><button id="pinThis" ${sel.pinned ? "disabled" : ""} title="Keep this spot when the hull or other arcs change">Pin here</button></div></div>`);
+    root.querySelector("#pinThis").onclick = () => edit(() => { h.pins.push({ arcId: sel.arcId, Location: { X: sel.base[0], Y: sel.base[1], Z: sel.base[2] } }); });
+  }
+
+  // --- Project settings (all hulls)
+  function tabSettings(h, root) {
+    const s = S.P.settings;
+    mount(root, [
+      group("Size classes"),
+      `<div class="hint">Socket sides are fixed per size so every equipment model of a class fits every socket of it: side = grid unit × units.</div>`,
+      field("Grid unit (cm)", s, "gridUnit", "number", { min: 1, step: 5, rerender: true }),
+      ...G.SIZES.map((z) => field(`${z.replace("_Weapon", "")} (units)`, s.sizeUnits, z, "number", { min: 0.25, step: 0.25, rerender: true })),
+      field("Socket depth (× side)", s, "socketDepth", "number", { min: 0.05, step: 0.05 }),
+      field("Rim (× side)", s, "rim", "number", { min: 0, step: 0.05, hint: "The flat margin a flush socket needs round it, and a platform's lip" }),
+      group("Placement"),
+      field("Spacing (cm)", s, "spacing", "number", { min: 0, step: 5, hint: "Between socket rims" }),
+      field("Max tilt (°)", s, "maxTilt", "number", { min: 5, max: 90, step: 5, hint: "How far a socket may face away from its arc's centre" }),
+      field("Flatness (× side)", s, "flatness", "number", { min: 0, step: 0.01, hint: "How far a face may bend and still take a flush socket" }),
+      field("Sample step (cm)", s, "sampleStep", "number", { min: 5, step: 5, hint: "Candidate spots on the hull; smaller is finer and slower" }),
+      field("Ray step (°)", s, "rayStep", "number", { min: 3, step: 1, hint: "Coverage rays across an arc" }),
+      field("Min coverage", s, "minCoverage", "number", { min: 0, max: 1, step: 0.05, hint: "A spot that sees less of its arc than this isn't used" }),
+      field("Platform penalty", s, "platformPenalty", "number", { min: 0, max: 1, step: 0.01, hint: "Coverage the solver gives up to keep a socket flush rather than raised" }),
+      field("Turret height (× side)", s, "turretHeight", "number", { min: 0, step: 0.05, hint: "Where coverage rays start, above the socket" }),
+      field("Turret radius (× side)", s, "turretRadius", "number", { min: 0, step: 0.05, hint: "The rough turret volume other hardpoints' rays hit" }),
+      field("Hardpoints block each other", s, "blockByHardpoints", "check"),
+      group("Triangle targets"),
+      `<div class="hint">Per hull class: the count turns amber over the target and red over twice it. The defaults are the detailed EVE low-detail references' medians, rounded; change them to suit your LODs.</div>`,
+      ...G.CLASSES.map((c) => field(c, s.triBudget, c, "number", { min: 50, step: 100, rerender: true })),
+    ]);
+  }
+  // Re-render after an edit made in a field, keeping focus on the same field (by its place in the panel).
+  function refreshResults() {
+    const all = () => [...document.querySelectorAll("#ebody input, #ebody select, #hullName")];
+    const i = all().indexOf(document.activeElement);
+    const scroll = $("#editor").scrollTop;
+    renderEditor();
+    $("#editor").scrollTop = scroll;
+    if (i >= 0) { const el = all()[i]; if (el) el.focus(); }
+  }
+
+  // ------------------------------------------------------------------ status, view tools
+  function renderStatus() {
+    const v = G.validate(S.P, S.builds);
+    const e = v.filter((x) => x.level === "error").length, w = v.filter((x) => x.level === "warn").length;
+    const b = build();
+    const over = b && b.tris && b.budget ? b.tris.length / b.budget : 0;
+    $("#status").innerHTML = `<span>${S.P.hulls.length} hull${S.P.hulls.length === 1 ? "" : "s"}</span>${b && b.tris ? `<span class="${over > 2 ? "e" : over > 1 ? "w" : ""}">${b.tris.length.toLocaleString("en-US")} / ${(b.budget || 0).toLocaleString("en-US")} triangles</span><span>${b.shells || 0} shells</span><span>${b.hardpoints.length} hardpoints, ${b.hardpoints.filter((x) => x.mode === "platform").length} on platforms</span>` : ""}
+      ${S.soft.on ? `<span style="color:#7fc4ff">Soft selection ${S.soft.radius} cm</span>` : ""}
+      ${e ? `<span class="e">✕ ${e} error${e > 1 ? "s" : ""}</span>` : ""}${w ? `<span class="w">⚠ ${w} warning${w > 1 ? "s" : ""}</span>` : ""}${!e && !w ? `<span>No problems</span>` : ""}`;
+    $("#status").onclick = () => modal(`<h3>Problems</h3>${v.length ? v.map((x) => `<div class="prob"><span class="lv ${x.level}">${x.level === "error" ? "✕" : "⚠"}</span><span class="tx">${esc(x.msg)}</span></div>`).join("") : "<p class='muted'>None.</p>"}<div class="btns"><button data-close>Close</button></div>`);
+  }
+  function renderTools() {
+    const o = S.viewer.opts;
+    $("#vtools").innerHTML = `<div class="seg">${[["persp", "3D", 1], ["top", "Top", 2], ["side", "Side", 3], ["front", "Front", 4], ["aft", "Aft", 5], ["under", "Under", 6]].map(([k, l, n]) => `<button data-view="${k}" title="${n}">${l}</button>`).join("")}</div>
+      <button id="orthoBtn" class="${o.ortho ? "on" : ""}" title="Orthographic / perspective (O)">${o.ortho ? "Ortho" : "Persp"}</button>
+      <label>Look <select id="lookSel">${[["shaded", "Shaded"], ["clay", "Clay"], ["silhouette", "Silhouette"], ["tint", "Tint"]].map(([v, l]) => `<option value="${v}" ${o.look === v ? "selected" : ""}>${l}</option>`).join("")}</select>${o.look === "tint" ? `<select id="tintSel">${["Gold", "Steel", "Verdigris", "Rust", "Bone"].map((t) => `<option ${o.tint === t ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}</label>
+      <label><input type="checkbox" data-opt="wire" ${o.wire ? "checked" : ""}> Wire</label>
+      <label><input type="checkbox" data-opt="stations" ${o.stations ? "checked" : ""}> Stations</label>
+      <label title="Sockets, arcs and labels"><input type="checkbox" data-opt="hardpoints" ${o.hardpoints ? "checked" : ""}> Hardpoints</label>
+      <label><input type="checkbox" data-opt="arcs" ${o.arcs ? "checked" : ""}> Arcs</label>
+      <label class="layers" title="Show a layer (click) — Shift+click locks it (can't be picked in the view)">Layers ${G.LAYERS.map((l) => `<button class="mini ${o.hidden[l] ? "" : "on"} ${o.locked[l] ? "locked" : ""}" data-layer="${l}">${l}${o.locked[l] ? " 🔒" : ""}</button>`).join("")}</label>
+      <label title="The reference OBJ as a ghost (Reference tab)"><input type="checkbox" data-opt="ref" ${o.ref ? "checked" : ""}> Reference</label>
+      <label title="Colour the hull by how much of the selected arc each spot would see"><input type="checkbox" id="heatToggle" ${S.heat ? "checked" : ""}> Heatmap <span class="heatlegend"><i></i><span id="heatArc" class="muted"></span></span></label>
+      <label title="Soft selection: dragging a station moves its neighbours too, falling off over the radius (S)"><input type="checkbox" id="softToggle" ${S.soft.on ? "checked" : ""}> Soft <input type="number" id="softR" value="${S.soft.radius}" step="50" min="50" style="width:64px"> cm</label>
+      <button id="shotBtn" title="Save the view as a PNG">📷</button>`;
+    $("#vtools").querySelectorAll("[data-view]").forEach((b) => b.onclick = () => S.viewer.view(b.dataset.view));
+    $("#vtools").querySelectorAll("[data-opt]").forEach((c) => c.onchange = () => { S.viewer.set(c.dataset.opt, c.checked); drawView(); });
+    $("#lookSel").onchange = (e) => { S.viewer.set("look", e.target.value); renderTools(); drawView(); };
+    const ts = $("#tintSel"); if (ts) ts.onchange = (e) => { S.viewer.set("tint", e.target.value); drawView(); };
+    $("#orthoBtn").onclick = () => { S.viewer.setOrtho(!S.viewer.opts.ortho); renderTools(); };
+    $("#vtools").querySelectorAll("[data-layer]").forEach((b) => b.onclick = (e) => { const l = b.dataset.layer; if (e.shiftKey) S.viewer.opts.locked[l] = !S.viewer.opts.locked[l]; else S.viewer.opts.hidden[l] = !S.viewer.opts.hidden[l]; renderTools(); drawView(); });
+    $("#heatToggle").onchange = (e) => { S.heat = e.target.checked; if (S.heat) computeHeat(); else drawView(); };
+    $("#softToggle").onchange = (e) => { S.soft.on = e.target.checked; renderStatus(); };
+    $("#softR").onchange = (e) => { S.soft.radius = Math.max(50, +e.target.value || 300); renderStatus(); };
+    $("#shotBtn").onclick = async () => { const r = await window.native.savePng({ name: G.safeName(hull().name) + ".png", data: S.viewer.snapshot() }); if (r && !r.error) toast("Saved " + r.split(/[\\/]/).pop()); };
+  }
+  function vmsg(t) { const m = $("#vmsg"); m.classList.toggle("hidden", !t); m.textContent = t || ""; }
+
+  // ------------------------------------------------------------------ viewer callbacks
+  let drag = null;
+  const ownerOf = (h, id) => (id ? h.bodies.find((b) => b.id === id) : h);
+  const viewerCb = {
+    onPick(o) {
+      const h = hull();
+      if (S.placeMode) {
+        if (o.kind !== "surface") return;
+        const piece = allPieces().find((p) => p.id === S.placeMode); if (!piece) return setPlaceMode(null);
+        const f = build().faces[o.face];
+        edit(() => { const r = G.placePiece(h, piece, o.point, f ? f.n : [0, 0, 1], o.alt ? { mirror: false } : {}); if (r.parts[0]) S.sel = { kind: "part", id: r.parts[0].id }; });
+        toast(`Placed ${piece.name}. Click again for another, Esc to stop.`);
+        return;
+      }
+      if (S.pinMode) {
+        if (o.kind !== "surface") return;
+        const a = S.sel.kind === "arc" && h.arcs.find((x) => x.id === S.sel.id);
+        if (!a) return setPinMode(false);
+        edit(() => { h.pins.push({ arcId: a.id, Location: { X: G.tidy(o.point[0]), Y: G.tidy(o.point[1]), Z: G.tidy(o.point[2]) } }); });
+        return;
+      }
+      if (o.kind === "station") { S.sel = { kind: "station", id: o.id, owner: o.owner }; S.target = o.owner; S.tab = "hull"; }
+      else if (o.kind === "stpt") { S.sel = { kind: "stpt", id: o.id, owner: o.owner, i: o.i, side: o.side }; S.target = o.owner; S.tab = "hull"; }
+      else if (o.kind === "hardpoint") { S.sel = { kind: "hardpoint", id: o.id }; S.tab = S.tab === "arcs" ? "arcs" : "hardpoints"; if (S.tab === "arcs") { const hp = build().hardpoints.find((x) => x.name === o.id); if (hp) S.sel = { kind: "arc", id: hp.arcId }; } }
+      else if (o.kind === "surface" && o.part) { S.sel = { kind: "part", id: o.part }; S.tab = "parts"; }
+      else if (o.kind === "surface" && o.body) { S.sel = { kind: "body", id: o.body }; S.tab = "bodies"; }
+      else S.sel = {};
+      renderEditor(); drawView(); if (S.heat) computeHeat();
+    },
+    onDragStart(t) {
+      const h = hull();
+      drag = { snap: snapshot(), t, pos: S.viewer.gizmo.object ? [S.viewer.gizmo.object.position.x, S.viewer.gizmo.object.position.z, S.viewer.gizmo.object.position.y] : null, h0: G.clone(h) };
+    },
+    onDrag(t, p) {
+      if (!drag) return;
+      const h = hull(), h0 = drag.h0, st = Object.assign({}, G.STYLE_NEUTRAL, h.style || {});
+      const d = G.sub(p, drag.pos);
+      if (t.kind === "station") {
+        const o = ownerOf(h, t.owner), o0 = ownerOf(h0, t.owner);
+        const s = o.stations.find((x) => x.id === t.id), s0 = o0.stations.find((x) => x.id === t.id); if (!s) return;
+        // the drag into the owner's frame (a body's rotation), then out of the style's scales
+        let dl = d;
+        if (t.owner) dl = G.matApply(G.matT(G.Axes.rotatorToMatrix(o.rot || {})), d);
+        const dx = dl[0] / (st.length || 1), dz = dl[2] / (st.height || 1);
+        s.x = Math.round(s0.x + dx); s.z = Math.round(s0.z + dz);
+        if (S.soft.on) {
+          o.stations.forEach((q, i) => {
+            if (q === s) return;
+            const q0 = o0.stations[i], dist = Math.abs(q0.x - s0.x) / Math.max(1, S.soft.radius);
+            if (dist >= 1) { q.x = q0.x; q.z = q0.z; return; }
+            const w = (1 - dist * dist) ** 2;
+            q.x = Math.round(q0.x + dx * w); q.z = Math.round(q0.z + dz * w);
+          });
+        }
+      } else if (t.kind === "stpt") {
+        const o = ownerOf(h, t.owner), s = o.stations.find((x) => x.id === t.id); if (!s || s.shape !== "custom") return;
+        const ring = G.stationRings(h).find((r) => r.id === t.id);
+        if (!ring) return;
+        // world -> the owner's frame -> profile coordinates of the effective station
+        let q = p;
+        if (ring.rot) q = G.add([0, 0, 0], G.matApply(G.matT(ring.rot), G.sub(p, ring.origin)));
+        const pc = G.profileCoords(ring.station, q, t.side, !!ring.asymmetric);
+        const arr = t.side > 0 ? s.pts : (s.ptsPort || (s.ptsPort = G.clone(s.pts)));
+        arr[t.i] = pc;
+      } else if (t.kind === "part") {
+        const q = h.parts.find((x) => x.id === t.id), q0 = h0.parts.find((x) => x.id === t.id); if (!q) return;
+        const ds = [Math.round(d[0] / (st.length || 1)), Math.round(d[1] / (st.beam || 1)), Math.round(d[2] / (st.height || 1))];
+        const mates = q.group ? h.parts.filter((x) => x.group === q.group) : [q];
+        for (const m of mates) {
+          const m0 = h0.parts.find((x) => x.id === m.id);
+          const mv = (v) => ({ X: v.X + ds[0], Y: v.Y + ds[1], Z: v.Z + ds[2] });
+          m.pos = mv(m0.pos); if (m0.from) m.from = mv(m0.from); if (m0.to) m.to = mv(m0.to);
+          if (m0.array && m0.array.kind === "spine") m.array = Object.assign({}, m0.array, { from: m0.array.from + ds[0], to: m0.array.to + ds[0] });
+        }
+        void q0;
+      } else if (t.kind === "body") {
+        const q = h.bodies.find((x) => x.id === t.id), q0 = h0.bodies.find((x) => x.id === t.id); if (!q) return;
+        q.pos = { X: Math.round(q0.pos.X + d[0] / (st.length || 1)), Y: Math.round(q0.pos.Y + d[1] / (st.beam || 1)), Z: Math.round(q0.pos.Z + d[2] / (st.height || 1)) };
+      }
+      // live: rebuild just this hull's mesh, keep the gizmo
+      S.builds.set(h.id, buildHull(h));
+      S.viewer.dragging = true;
+      quickDraw();
+    },
+    onDragEnd() {
+      if (!drag) return;
+      S.undo.push(drag.snap); S.redo = []; drag = null;
+      setDirty(true); rebuild();
+    },
+    isLocked(layer) { return !!(S.viewer && S.viewer.opts.locked[layer]); },
+  };
+  let qd = null;
+  function quickDraw() { if (qd) return; qd = requestAnimationFrame(() => { qd = null; if (!S.viewer) return; S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), S.sel, null, true); }); }
+
+  // ------------------------------------------------------------------ files
+  async function save(as) {
+    if (S.ab) toggleAB();
+    const r = await window.native.saveFile({ path: as ? null : S.path, defaultName: (hull()?.name || "hulls") + ".dehull", data: G.save(S.P) });
+    if (!r) return false;
+    if (r.error) { toast(r.error, true); return false; }
+    S.path = r; setDirty(false); toast("Saved " + r.split(/[\\/]/).pop());
+    return true;
+  }
+  async function open() {
+    if (S.dirty && !(await ask("Discard unsaved changes?", "Discard"))) return;
+    const r = await window.native.openFile();
+    if (!r) return;
+    if (r.error) return toast(r.error, true);
+    if (r.bytes) return openGLB(r);
+    loadText(r.text, r.path);
+  }
+  function loadText(text, p) {
+    let P;
+    try { P = G.load(text); } catch (e) { return toast(e.message, true); }
+    S.P = P; S.path = p; S.hullId = S.P.hulls[0]?.id; S.sel = {}; S.undo = []; S.redo = []; S.target = null; S.ab = null;
+    setDirty(false); rebuild(); setTimeout(() => S.viewer && S.viewer.view("persp"), 0);
+  }
+  // A GLB this tool exported carries its hull: add it to the project (or start one with it).
+  function openGLB(r) {
+    let got;
+    try { got = G.fromGLB(r.bytes); } catch (e) { return toast("Not a GLB: " + e.message, true); }
+    if (!got) return toast("That GLB wasn't exported by the Hull Blockout (it carries no hull).", true);
+    edit(() => {
+      const h = got.hull;
+      const same = S.P.hulls.find((x) => x.id === h.id);
+      if (same) { h.id = G.newId("hull"); h.name = G.uniqueName(S.P, h.name); }
+      h.exportPath = r.path;
+      S.P.hulls.push(h); S.hullId = h.id; S.sel = {};
+    });
+    toast(`Added ${got.hull.name} from ${r.name}.` + (JSON.stringify(got.settings) !== JSON.stringify(S.P.settings) ? " It was solved with other settings; this project's apply." : ""));
+    setTimeout(() => S.viewer && S.viewer.view("persp"), 0);
+  }
+  async function newProject() {
+    if (S.dirty && !(await ask("Discard unsaved changes?", "Discard"))) return;
+    S.P = G.newProject(); S.path = null; S.hullId = S.P.hulls[0].id; S.sel = {}; S.undo = []; S.redo = []; S.target = null; S.ab = null;
+    setDirty(false); rebuild(); setTimeout(() => S.viewer && S.viewer.view("persp"), 0);
+  }
+  // ------------------------------------------------------------------ export
+  // One dialog: the file (a GLB that holds everything, and optionally the sockets as JSON) and the Ship Designer
+  // (add or update this hull's ship in a .deships, the GLB as its model).
+  function readyBuild() {
+    const h = hull(), b = build();
+    if (!b || b.error) { toast("The hull doesn't build: " + (b && b.error), true); return null; }
+    const errs = G.validate(S.P, S.builds).filter((x) => x.level === "error" && x.hull === h.id);
+    if (errs.length) { toast(errs[0].msg, true); return null; }
+    return { h, b };
+  }
+  async function writeGLB(h, b, p, withSockets) {
+    const glb = G.toGLB(h, b, S.P.settings);
+    const sockets = withSockets ? JSON.stringify(G.sidecar(h, b, S.P.settings), null, 2) : null;
+    const r = await window.native.exportHull({ path: p, ask: !p, name: G.safeName(h.name), glb, sockets });
+    if (r && r.error) { toast(r.error, true); return null; }
+    if (r && h.exportPath !== r.glb) edit(() => { h.exportPath = r.glb; }, { noUndo: true, keepEditor: true });
+    return r;
+  }
+  async function exportDialog() {
+    if (S.ab) toggleAB();
+    const rb = readyBuild(); if (!rb) return;
+    const { h, b } = rb;
+    const sdo = Object.assign({ deships: S.P.settings.lastDeships || "", ship: G.safeName(h.name), open: true, sidecar: false }, h.shipDesigner || {});
+    const glbPath = h.exportPath || (await window.native.defaultExportPath(G.safeName(h.name)));
+    const info = await window.native.sdInfo(S.P.settings.designerDir || null);
+    const probs = b.problems.length;
+    modal(`<h3>Export ${esc(h.name)}</h3>
+      <p class="muted">${b.tris.length} triangles · ${b.hardpoints.length} hardpoint sockets${(b.engines || []).length ? ` + ${b.engines.length} engine socket${b.engines.length > 1 ? "s" : ""}` : ""}${probs ? ` · <span style="color:#f3d27a">⚠ ${probs} arc${probs > 1 ? "s" : ""} not fully placed</span>` : ""}</p>
+      <div class="group"><h4><span>File</span></h4></div>
+      <div class="f"><label>GLB</label><span class="asset"><input id="exGlb" type="text" value="${esc(glbPath)}"><button class="mini" id="exGlbPick">Browse…</button></span></div>
+      <div class="f"><label>Sockets JSON</label><label class="muted"><input type="checkbox" id="exSide" ${sdo.sidecar ? "checked" : ""}> also write <code>${esc(G.safeName(h.name))}.sockets.json</code> beside it</label></div>
+      <div class="hint">The GLB holds everything: the mesh, a locator (empty) on every socket carrying its game socket, the ship's Sockets, WeaponHardpoints and bounds, each socket's arc, and the hull itself (<i>Open</i> reads a hull back from it).</div>
+      <div class="row"><button class="primary" id="exFile">Export file</button></div>
+      <div class="group" style="margin-top:18px"><h4><span>Ship Designer</span></h4></div>
+      <div class="f"><label>Project (.deships)</label><span class="asset"><input id="exDs" type="text" value="${esc(sdo.deships)}" placeholder="Pick or make a .deships"><button class="mini" id="exDsPick">Browse…</button><button class="mini" id="exDsNew">New…</button></span></div>
+      <div class="f"><label>Ship</label><input id="exShip" type="text" value="${esc(sdo.ship)}"></div>
+      <div class="f"><label>Afterwards</label><label class="muted"><input type="checkbox" id="exOpen" ${sdo.open ? "checked" : ""}> open the project in the Ship Designer</label></div>
+      <div class="hint">Writes the GLB above, then adds this hull's ship to the project, or updates it if it's there: its model (the GLB, in place), sockets, hardpoints (weapons already chosen on a socket are kept; sockets you added by hand stay), mesh bounds and engine socket. The project is backed up to <code>.deships.bak</code> first. Close the project in the Ship Designer before exporting into it, or it keeps its own copy.</div>
+      <div class="hint">Ship Designer: ${info && !info.error ? `<code>${esc(info.exe || info.dir)}</code>` : `<span style="color:#f3d27a">not found next to this tool</span>`} <button class="link" id="exSdDir">${info && !info.error ? "change…" : "pick its folder…"}</button></div>
+      <div class="btns"><button data-close>Cancel</button><button class="primary" id="exSd">Export to Ship Designer</button></div>`);
+    const val = (id) => $(id).value.trim();
+    const remember = () => edit(() => { h.shipDesigner = { deships: val("#exDs"), ship: val("#exShip"), open: $("#exOpen").checked, sidecar: $("#exSide").checked }; if (val("#exDs")) S.P.settings.lastDeships = val("#exDs"); }, { noUndo: true, keepEditor: true });
+    $("#exGlbPick").onclick = async () => { const p = await window.native.pickPath({ save: true, title: "Export hull (GLB)", defaultPath: val("#exGlb"), filters: [{ name: "glTF binary", extensions: ["glb"] }] }); if (p) $("#exGlb").value = p; };
+    $("#exDsPick").onclick = async () => { const p = await window.native.pickPath({ title: "Ship Designer project", defaultPath: val("#exDs") || undefined, filters: [{ name: "Ship Designer project", extensions: ["deships"] }] }); if (p) $("#exDs").value = p; };
+    $("#exDsNew").onclick = async () => { const p = await window.native.pickPath({ save: true, title: "New Ship Designer project", defaultPath: val("#exDs") || "Ships.deships", filters: [{ name: "Ship Designer project", extensions: ["deships"] }] }); if (p) $("#exDs").value = p; };
+    $("#exSdDir").onclick = async () => {
+      const p = await window.native.pickPath({ title: "The Ship Designer's .exe (or its folder's model.js)", filters: [{ name: "Ship Designer", extensions: ["exe", "js"] }] });
+      if (!p) return;
+      const dir = p.replace(/[\\/][^\\/]+$/, "").replace(/[\\/]app[\\/]js$/i, "").replace(/[\\/]resources[\\/]app$/i, "");
+      const r = await window.native.sdInfo(dir);
+      if (!r || r.error) return toast("No Ship Designer there.", true);
+      edit(() => { S.P.settings.designerDir = dir; }, { noUndo: true, keepEditor: true });
+      closeModal(); exportDialog();
+    };
+    $("#exFile").onclick = async () => {
+      remember();
+      const r = await writeGLB(h, b, val("#exGlb") || null, $("#exSide").checked);
+      if (!r) return;
+      modal(`<h3>Exported ${esc(h.name)}</h3><ul><li><code>${esc(r.glb)}</code></li>${r.sockets ? `<li><code>${esc(r.sockets)}</code></li>` : ""}</ul>
+        <p class="hint">The Hyperborea editor builds the .mesh when it imports the GLB.</p>
+        <div class="btns"><button id="exShow">Show in folder</button><button data-close class="primary">OK</button></div>`);
+      $("#exShow").onclick = () => window.native.showItem(r.glb);
+    };
+    $("#exSd").onclick = async () => {
+      const ds = val("#exDs");
+      if (!ds) return toast("Pick a .deships project (or New… for one).", true);
+      if (!val("#exShip")) return toast("Name the ship.", true);
+      remember();
+      const r = await writeGLB(h, b, val("#exGlb") || null, $("#exSide").checked);
+      if (!r) return;
+      const res = await window.native.sdExport({ deships: ds, create: true, ship: val("#exShip"), hullId: h.id, hullName: h.name, glb: r.glb, data: G.shipData(h, b), open: $("#exOpen").checked, designerDir: S.P.settings.designerDir || null });
+      if (!res || res.error) return toast((res && res.error) || "Export failed.", true);
+      modal(`<h3>${res.created ? "Added" : "Updated"} ${esc(res.ship)} in the Ship Designer</h3>
+        <ul><li>Project: <code>${esc(ds)}</code>${res.createdProject ? " (new)" : ` (backup: <code>.deships.bak</code>)`}</li>
+        <li>Model: <code>${esc(r.glb)}</code></li>
+        <li>${res.sockets} sockets written${res.keptSockets ? `, ${res.keptSockets} hand-made kept` : ""}; ${res.keptWeapons} hardpoint weapon${res.keptWeapons === 1 ? "" : "s"} kept${res.keptHardpoints ? `, ${res.keptHardpoints} other hardpoints kept` : ""}</li>
+        <li>Its game file will be <code>${esc(res.file)}</code> when you export from the Ship Designer.</li></ul>
+        ${res.openError ? `<p style="color:#f3d27a">${esc(res.openError)}</p>` : ""}
+        <div class="btns"><button id="exShow">Show GLB</button><button data-close class="primary">OK</button></div>`);
+      $("#exShow").onclick = () => window.native.showItem(r.glb);
+    };
+  }
+
+  // ------------------------------------------------------------------ modal, toast
+  function modal(html) { $("#modal").innerHTML = html; $("#modalBack").classList.remove("hidden"); $("#modal").querySelectorAll("[data-close]").forEach((b) => b.onclick = closeModal); }
+  function closeModal() { $("#modalBack").classList.add("hidden"); }
+  function ask(msg, ok) { return new Promise((res) => { modal(`<p>${esc(msg)}</p><div class="btns"><button id="mNo">Cancel</button><button id="mYes" class="primary">${esc(ok)}</button></div>`); $("#mNo").onclick = () => { closeModal(); res(false); }; $("#mYes").onclick = () => { closeModal(); res(true); }; }); }
+  function confirmBox(msg, ok, fn) { ask(msg.replace(/<[^>]+>/g, ""), ok).then((y) => y && fn()); }
+  let toastT = null;
+  function toast(t, bad) { const el = $("#toast"); el.textContent = t; el.className = bad ? "bad" : ""; clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), bad ? 5000 : 2500); }
+  function help() {
+    modal(`<div class="help"><h3>Hull Blockout 0.2</h3>
+      <p>Block out a low-poly hull, say where its guns must be able to fire, and the tool finds the spots and cuts square sockets for them. The export is the hull as a GLB with a locator (an empty) on every socket, for the Ship Designer and the Hyperborea editor; turrets and engines are separate models attached in post.</p>
+      <h4>Shaping</h4><ol><li><b>Hull</b>: stations along the spine, bow first, each a profile (poly, box or custom) with width, height, top / bottom scale and pitch. <i>Follow spine</i> tilts every section square to a curved keel. Drag a station's handle in the view; with <i>Soft</i> on (S) its neighbours follow. Select a custom station and drag its points in the view or the profile box.</li>
+      <li><b>Shape</b>: character knobs reshape the whole hull without touching the stations (Bake writes them in). <i>Variations</i> (V) makes alternatives; snapshots keep a shape to come back to (B flips to the selected one and back).</li>
+      <li><b>Bodies</b>: pods, booms, prongs, nacelles, each a loft of its own, placed and mirrored like parts.</li>
+      <li><b>Parts</b>: boxes, wedges, plates, fins, curved fins, cylinders, struts, rings and arches; arrays repeat them; groups move together; layers hide or lock.</li>
+      <li><b>Library</b>: pieces to drop onto the hull: they snap to the surface and face out of it.</li>
+      <li><b>Reference</b>: an OBJ to trace over (a converted EVE hull, say); fit one station or the whole hull to it.</li></ol>
+      <h4>Weapons and engines</h4><ol><li><b>Arcs</b>: direction, spread, size class, type, count. Hardpoints follow every edit; <i>Heatmap</i> shows how much of the selected arc each spot sees. Pin a hardpoint to keep it where you want.</li>
+      <li><b>Engines</b>: one or more, at the stern of the hull or of a body: EngineSocket, EngineSocket_02 ...</li>
+      <li><b>Export</b> (Ctrl+E): one GLB holding everything, or straight into a Ship Designer project.</li></ol>
+      <h4>Units</h4><p>The game's: cm, X forward, Y right (starboard), Z up; rotators in degrees. The GLB is glTF's metres, Y up.</p>
+      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl+D</kbd> duplicate the hull · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
+      <div class="btns"><button data-close class="primary">Close</button></div></div>`);
+  }
+
+
+  // ------------------------------------------------------------------ start
+  function wire() {
+    const acts = { new: newProject, open, save: () => save(false), saveas: () => save(true), undo, redo, export: exportDialog, help };
+    document.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => acts[b.dataset.act]());
+    document.addEventListener("keydown", (e) => {
+      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") && document.activeElement.type !== "range" && document.activeElement.type !== "checkbox";
+      const k = e.key.toLowerCase();
+      const modalOpen = !$("#modalBack").classList.contains("hidden");
+      if (e.ctrlKey && k === "s") { e.preventDefault(); save(e.shiftKey); }
+      else if (e.ctrlKey && k === "o") { e.preventDefault(); open(); }
+      else if (e.ctrlKey && k === "e") { e.preventDefault(); exportDialog(); }
+      else if (e.ctrlKey && k === "d") { e.preventDefault(); duplicateHull(); }
+      else if (e.ctrlKey && k === "z" && !typing) { e.preventDefault(); undo(); }
+      else if (e.ctrlKey && k === "y" && !typing) { e.preventDefault(); redo(); }
+      else if (k === "escape") { if (modalOpen) closeModal(); else if (S.placeMode) setPlaceMode(null); else if (S.pinMode) setPinMode(false); else if (!typing) { S.sel = {}; renderEditor(); drawView(); } }
+      else if (typing || e.ctrlKey || e.altKey || modalOpen) return;
+      else if (k === "h") { const t = $("#heatToggle"); t.checked = !t.checked; t.onchange({ target: t }); }
+      else if (k === "f") S.viewer.view("persp");
+      else if (k >= "1" && k <= "6") S.viewer.view(["persp", "top", "side", "front", "aft", "under"][+k - 1]);
+      else if (k === "o") { S.viewer.setOrtho(!S.viewer.opts.ortho); renderTools(); }
+      else if (k === "s") { S.soft.on = !S.soft.on; renderTools(); renderStatus(); }
+      else if (k === "v") variationsDialog();
+      else if (k === "b") toggleAB();
+    });
+    $("#modalBack").addEventListener("pointerdown", (e) => { if (e.target.id === "modalBack") closeModal(); });
+  }
+  async function start() {
+    wire();
+    await loadLibrary();
+    const arg = await window.native.argFile();
+    let restored = false;
+    if (arg) { loadText(arg.text, arg.path); restored = true; }
+    else {
+      try {
+        const s = JSON.parse(localStorage.getItem(SESSION) || "null");
+        if (s && s.text) { S.P = G.load(s.text); S.path = s.path; S.hullId = s.hullId; restored = true; setDirty(!!s.dirty); rebuild(); }
+      } catch (e) { /* a bad session: start fresh */ }
+    }
+    if (!restored) { S.P = G.newProject(); S.hullId = S.P.hulls[0].id; setDirty(false); rebuild(); }
+    const boot = () => {
+      S.viewer = new window.HBViewer($("#vhost"), viewerCb);
+      renderTools(); drawView(); S.viewer.view("persp");
+    };
+    if (window.HBViewer) boot(); else window.addEventListener("viewer-ready", boot, { once: true });
+  }
+  S.viewerReady = () => !!S.viewer;
+  S.api = { edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, setPlaceMode, allPieces };
+  window.addEventListener("DOMContentLoaded", start);
+})();

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:">
+<title>Derelict Empires Hull Blockout</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body spellcheck="false">
+<div id="app">
+  <div id="top">
+    <div class="brand"><span class="sigil">◈</span> HULL <b>BLOCKOUT</b></div>
+    <button data-act="new" title="New project">New</button>
+    <button data-act="open" title="Open a .dehull, or a GLB this tool exported (Ctrl+O)">Open</button>
+    <button data-act="save" title="Save (Ctrl+S)">Save</button>
+    <button data-act="saveas">Save as</button>
+    <span class="gap"></span>
+    <button class="icon" data-act="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button class="icon" data-act="redo" title="Redo (Ctrl+Y)">↷</button>
+    <span class="sep"></span>
+    <span id="docname"></span>
+    <button class="primary" data-act="export" title="Export the hull as a GLB with everything in it, or into a Ship Designer project (Ctrl+E)">Export…</button>
+    <button class="icon" data-act="help" title="Help and shortcuts">?</button>
+  </div>
+  <div id="main">
+    <div id="list"></div>
+    <div id="editor"></div>
+    <div id="view">
+      <div id="vhost"></div>
+      <div id="vtools"></div>
+      <div id="vmsg" class="hidden"></div>
+    </div>
+  </div>
+  <div id="status"></div>
+</div>
+<div id="modalBack" class="hidden"><div id="modal"></div></div>
+<div id="toast" class="hidden"></div>
+<script src="js/geom.js"></script>
+<script src="js/app.js"></script>
+<script type="module" src="js/viewer.js"></script>
+</body>
+</html>

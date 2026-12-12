@@ -1,0 +1,390 @@
+// Core tests (npm test): triangulation, the lofted shell, the solver's rules, socket frames, the GLB.
+const G = require("../app/js/geom.js");
+let fails = 0, n = 0;
+const ok = (c, m) => { n++; if (!c) { fails++; console.log("FAIL", m); } else console.log("ok  ", m); };
+const near = (a, b, e = 1e-3) => Math.abs(a - b) <= e;
+const fresh = () => { const P = G.newProject(); return { P, h: P.hulls[0], S: P.settings }; };
+// Every edge used exactly twice, in opposite directions: a closed, consistently wound shell.
+function closedShell(polys) {
+  const key = (p) => p.map((x) => Math.round(x * 1000)).join(",");
+  const edges = new Map();
+  for (const f of polys) for (let i = 0; i < f.length; i++) {
+    const a = key(f[i]), b = key(f[(i + 1) % f.length]);
+    edges.set(a + "|" + b, (edges.get(a + "|" + b) || 0) + 1);
+  }
+  for (const [e, c] of edges) { const [a, b] = e.split("|"); if (c !== 1 || edges.get(b + "|" + a) !== 1) return false; }
+  return true;
+}
+const vol = (tris) => tris.reduce((s, t) => s + G.dot(t.a, G.cross(t.b, t.c)) / 6, 0);
+
+// --- triangulation
+{
+  const outer = [[0, 0], [10, 0], [10, 6], [0, 6]], h1 = [[2, 2], [4, 2], [4, 4], [2, 4]], h2 = [[6, 1], [8, 1], [8, 3], [6, 3]];
+  const pts = outer.concat(h1, h2);
+  const tris = G.triangulate(outer, [h1, h2]);
+  const area = tris.reduce((s, t) => s + G.area2([pts[t[0]], pts[t[1]], pts[t[2]]]), 0);
+  ok(near(area, 60 - 4 - 4), `triangulate with two holes covers the area (${area})`);
+  ok(tris.every((t) => G.area2([pts[t[0]], pts[t[1]], pts[t[2]]]) > 0), "every triangle counter-clockwise");
+  const L = [[0, 0], [6, 0], [6, 2], [2, 2], [2, 6], [0, 6]];
+  const lt = G.triangulate(L);
+  ok(near(lt.reduce((s, t) => s + G.area2([L[t[0]], L[t[1]], L[t[2]]]), 0), 20), "concave L triangulates");
+}
+
+// --- the loft
+{
+  const { h } = fresh();
+  for (const sides of [4, 6, 8, 12]) {
+    h.sides = sides;
+    const f = G.loftFaces(h);
+    ok(closedShell(f.map((x) => x.pts)), `${sides}-sided hull is a closed, consistently wound shell`);
+  }
+  h.sides = 8;
+  const f = G.buildFaces(h);
+  const bow = f.find((x) => x.key === "bow"), stern = f.find((x) => x.key === "stern");
+  ok(bow.n[0] > 0.99 && stern.n[0] < -0.99, "bow cap faces forward, stern cap aft");
+  ok(f.every((x) => G.dot(x.n, G.sub(x.c, [x.c[0], 0, 0])) > -1e-6 || x.key === "bow" || x.key === "stern"), "side faces point outward");
+  // A pointed bow (a zero-size station) has no cap.
+  h.stations[0].w = 0; h.stations[0].h = 0;
+  const f2 = G.loftFaces(h);
+  ok(!f2.some((x) => x.key === "bow") && closedShell(f2.map((x) => x.pts)), "a point bow closes without a cap");
+  for (const kind of ["poly", "box"]) {
+    const s = { shape: kind, w: 2, h: 2, x: 0, z: 0, top: 1, bottom: 1 };
+    const r = G.ring(s, 8);
+    ok(r.every((p) => Math.abs(p[1]) <= 1 + 1e-9 && Math.abs(p[2]) <= 1 + 1e-9) && r.some((p) => near(Math.abs(p[2]), 1)), `${kind} profile fills its width × height`);
+  }
+  const part = G.partFaces(Object.assign(G.newPart("sponson", { X: 0, Y: 200, Z: 0 })));
+  ok(part.length === 12, "a mirrored sponson builds both sides");
+  ok(closedShell(part.slice(0, 6).map((x) => x.pts)) && closedShell(part.slice(6).map((x) => x.pts)), "both sponson shells closed");
+}
+
+// --- the solver and the mesh
+{
+  const { h, S } = fresh();
+  const b = G.build(h, S);
+  ok(!b.problems.length, "default frigate places every arc: " + JSON.stringify(b.problems));
+  const want = h.arcs.reduce((s, a) => s + a.count * (a.mirror && !G.selfSymmetric(a) ? 2 : 1), 0);
+  ok(b.hardpoints.length === want, `hardpoint count matches the arcs (${b.hardpoints.length}/${want})`);
+  // Sockets: Z out of the surface, X toward the arc's centre, a proper rotation.
+  for (const hp of b.hardpoints) {
+    const m = G.Axes.rotatorToMatrix(hp.socket.Rotation);
+    const X = [m[0][0], m[1][0], m[2][0]], Z = [m[0][2], m[1][2], m[2][2]];
+    ok(G.dot(Z, hp.n) > 0.999, `${hp.name}: socket Z is the surface normal`);
+    const a = h.arcs.find((x) => x.id === hp.arcId), c = G.arcCentre(hp.mirrored ? Object.assign({}, a, { yaw: -a.yaw }) : a);
+    const proj = G.norm(G.sub(c, G.mul(hp.n, G.dot(c, hp.n))));
+    if (G.len(G.sub(c, G.mul(hp.n, G.dot(c, hp.n)))) > 0.2) ok(G.dot(X, proj) > 0.999, `${hp.name}: socket X toward the arc`);
+  }
+  // Symmetry: every off-centre hardpoint has a twin.
+  const off = b.hardpoints.filter((x) => Math.abs(x.pos[1]) > 0.5);
+  ok(off.every((x) => b.hardpoints.some((y) => y !== x && G.len(G.sub(y.pos, [x.pos[0], -x.pos[1], x.pos[2]])) < 0.5)), "off-centre hardpoints come in mirrored pairs");
+  ok(b.hardpoints.some((x) => x.name.startsWith("BroadsideStarboard")), "a Port arc's twin is named Starboard");
+  // Spacing.
+  const k = Math.SQRT2 * (1 + 2 * S.rim);
+  ok(b.hardpoints.every((x, i) => b.hardpoints.every((y, j) => i === j || G.len(G.sub(x.pos, y.pos)) >= (k * (x.side + y.side)) / 2 + S.spacing - 1e-6)), "hardpoints keep their spacing");
+  // Engine keep-out.
+  const e = b.engineBox;
+  ok(b.hardpoints.every((x) => !(x.base[0] <= e.max[0] + x.side / 2 && x.base[0] >= e.min[0] && Math.abs(x.base[1]) <= e.max[1] + x.side / 2 && x.base[2] >= e.min[2] - x.side / 2 && x.base[2] <= e.max[2] + x.side / 2)), "no hardpoint in the engine box");
+  ok(b.engine && b.engine.Name === "EngineSocket" && near(b.engine.Location.X, Math.min(...h.stations.map((s) => s.x))), "EngineSocket at the stern");
+  // The spinal mount goes on the bow.
+  const sp = b.hardpoints.find((x) => x.arc === "Spinal");
+  ok(sp && b.faces[sp.face].key === "bow", "the spinal mount goes on the bow face");
+  // Mesh: closed with flush sockets cut (no parts, no platforms on this check).
+  const flushOnly = G.solve(h, S).hardpoints.filter((x) => x.mode === "flush");
+  const faces = G.buildFaces(h);
+  const tris = G.buildMesh(h, S, faces, flushOnly);
+  ok(closedShell(tris.map((t) => [t.a, t.b, t.c])), `hull with ${flushOnly.length} flush sockets cut stays closed`);
+  const v0 = vol(G.buildMesh(h, S, faces, [])), v1 = vol(tris);
+  const cut = flushOnly.reduce((s, x) => s + x.side * x.side * S.socketDepth * x.side, 0);
+  ok(near(v0 - v1, cut, cut * 0.01), `sockets remove their volume (${Math.round(v0 - v1)} vs ${Math.round(cut)} cm³)`);
+  ok(tris.every((t) => G.dot(G.cross(G.sub(t.b, t.a), G.sub(t.c, t.a)), t.n) >= 0), "triangle winding matches its normal");
+}
+
+// --- spatial awareness: a tall block in front of the dorsal turret's spot cuts its coverage
+{
+  const { h, S } = fresh();
+  h.arcs = [G.newArc("Fwd", "Forward", { h: 60, v: 30, count: 1, mirror: false, size: "Small_Weapon" })];
+  h.pins = [];
+  const faces = G.buildFaces(h);
+  const top = faces.find((f) => f.key === "s2f7");
+  h.pins.push({ arcId: h.arcs[0].id, Location: { X: top.c[0] - 100, Y: 0, Z: top.c[2] } });
+  const c0 = G.build(h, S).hardpoints[0].coverage;
+  h.parts.push(Object.assign(G.newPart("block", { X: top.c[0] + 60, Y: 0, Z: top.c[2] + 100 }), { size: { X: 80, Y: 300, Z: 260 } }));
+  const c1 = G.build(h, S).hardpoints[0].coverage;
+  ok(c1 < c0 - 0.4, `a block ahead blocks the forward arc (${Math.round(c0 * 100)}% -> ${Math.round(c1 * 100)}%)`);
+  // and the solver, unpinned, moves forward of it
+  h.pins = [];
+  const b = G.build(h, S);
+  ok(b.hardpoints[0].coverage > c0 && b.hardpoints[0].pos[0] > top.c[0] + 60, `unpinned, the solver finds a clearer spot ahead of the block (${Math.round(b.hardpoints[0].coverage * 100)}%)`);
+}
+
+// --- platforms when nothing is flat enough
+{
+  const { h, S } = fresh();
+  h.sides = 16; // round: narrow faces
+  h.arcs = [G.newArc("Big", "Dorsal", { size: "Huge_Weapon", count: 1 })];
+  const b = G.build(h, S);
+  ok(b.hardpoints.length === 1 && b.hardpoints[0].mode === "platform", "a huge socket on a round hull gets a platform");
+  ok(b.tris.some((t) => t.kind === "platform"), "the platform is in the mesh");
+}
+
+// --- pins, files, variants
+{
+  const { P, h, S } = fresh();
+  const a = h.arcs.find((x) => x.name === "DorsalTurret");
+  h.pins.push({ arcId: a.id, Location: { X: -400, Y: 0, Z: 200 } });
+  const b = G.build(h, S);
+  const pinned = b.hardpoints.filter((x) => x.pinned);
+  ok(pinned.length === 1 && Math.abs(pinned[0].base[0] + 400) < 10 && Math.abs(pinned[0].base[1]) < 1 && pinned[0].base[2] < 200, "a pin snaps onto the hull below it");
+  const P2 = G.load(G.save(P));
+  ok(JSON.stringify(P2) === JSON.stringify(P), "save / load round trip");
+  const v = G.duplicateHull(P, h);
+  ok(v.id !== h.id && v.arcs.every((x) => !h.arcs.some((y) => y.id === x.id)) && v.pins.every((p) => v.arcs.some((x) => x.id === p.arcId)), "a variant gets its own ids, pins follow its arcs");
+  let threw = false; try { G.load('{"format":"other"}'); } catch (e) { threw = true; }
+  ok(threw, "load refuses other files");
+}
+
+// --- GLB
+{
+  const { h, S } = fresh();
+  const b = G.build(h, S);
+  const glb = G.toGLB(h, b, S);
+  ok(glb.length % 4 === 0 && new DataView(glb.buffer).getUint32(8, true) === glb.length, "GLB header length");
+  const { json, bin } = G.readGLB(glb);
+  ok(json.asset.version === "2.0" && json.buffers[0].byteLength <= bin.length, "glTF 2.0 with its binary chunk");
+  const tri = b.tris.length;
+  const counts = json.meshes[0].primitives.map((p) => json.accessors[p.attributes.POSITION].count);
+  ok(counts.reduce((s, c) => s + c, 0) === tri * 3, "every triangle exported");
+  for (const acc of json.accessors) {
+    const bv = json.bufferViews[acc.bufferView];
+    ok(bv.byteOffset % 4 === 0 && bv.byteOffset + bv.byteLength <= bin.length && bv.byteLength === acc.count * 12, "accessor fits its buffer view");
+  }
+  const pa = json.accessors[json.meshes[0].primitives[0].attributes.POSITION];
+  const pos = new Float32Array(bin.buffer.slice(bin.byteOffset + json.bufferViews[pa.bufferView].byteOffset, bin.byteOffset + json.bufferViews[pa.bufferView].byteOffset + json.bufferViews[pa.bufferView].byteLength));
+  let inb = true; for (let i = 0; i < pos.length; i++) if (pos[i] < pa.min[i % 3] - 1e-6 || pos[i] > pa.max[i % 3] + 1e-6) inb = false;
+  ok(inb, "positions inside the accessor's min / max");
+  // In glTF (right-handed), the exported winding's normal must agree with the stored normal.
+  const na = json.accessors[json.meshes[0].primitives[0].attributes.NORMAL];
+  const nrm = new Float32Array(bin.buffer.slice(bin.byteOffset + json.bufferViews[na.bufferView].byteOffset, bin.byteOffset + json.bufferViews[na.bufferView].byteOffset + json.bufferViews[na.bufferView].byteLength));
+  let agree = 0;
+  for (let i = 0; i < pos.length; i += 9) {
+    const a = [pos[i], pos[i + 1], pos[i + 2]], bb = [pos[i + 3], pos[i + 4], pos[i + 5]], c = [pos[i + 6], pos[i + 7], pos[i + 8]];
+    if (G.dot(G.cross(G.sub(bb, a), G.sub(c, a)), [nrm[i], nrm[i + 1], nrm[i + 2]]) >= 0) agree++;
+  }
+  ok(agree === pos.length / 9, `glTF winding faces out (${agree}/${pos.length / 9})`);
+  const nodes = json.nodes.slice(1);
+  ok(nodes.length === b.sockets.length && json.nodes[0].children.length === nodes.length, "a child node per socket");
+  for (const nd of nodes) {
+    const s = b.sockets.find((x) => x.Name === nd.name);
+    ok(s && near(nd.translation[0], s.Location.X / 100) && near(nd.translation[1], s.Location.Z / 100) && near(nd.translation[2], s.Location.Y / 100), `${nd.name}: node at the socket (m, Y up)`);
+    const q = nd.rotation; ok(near(Math.hypot(...q), 1, 1e-6), `${nd.name}: unit quaternion`);
+    ok(nd.extras && nd.extras.de_socket && nd.extras.de_socket.Name === nd.name, `${nd.name}: extras carry the game socket`);
+  }
+  ok(json.extras.de_ship.Sockets.length === b.sockets.length && json.extras.de_ship.WeaponHardpoints.length === b.hardpoints.length && json.extras.de_ship.MeshBoundsExtent, "the GLB carries the ship's sockets, hardpoints and bounds");
+  const back = G.fromGLB(glb);
+  ok(back && JSON.stringify(back.hull) === JSON.stringify(h) && JSON.stringify(back.settings) === JSON.stringify(S), "the GLB carries the hull: it reads back identical");
+  const b2 = G.build(back.hull, back.settings);
+  ok(JSON.stringify(b2.sockets) === JSON.stringify(b.sockets), "a hull read back from its GLB solves to the same sockets");
+  const sc = G.sidecar(h, b, S);
+  ok(sc.WeaponHardpoints.length === b.hardpoints.length && sc.WeaponHardpoints.every((w) => G.TYPES.includes(w.HardpointType) && G.SIZES.includes(w.MaxWeaponSize)), "sidecar hardpoints use the game's enums");
+}
+
+// --- rotators match Unreal's (the Ship Designer's) convention
+{
+  const r = { Pitch: 30, Yaw: -60, Roll: 20 };
+  const m = G.Axes.rotatorToMatrix(r);
+  const X = [m[0][0], m[1][0], m[2][0]], Y = [m[0][1], m[1][1], m[2][1]], Z = [m[0][2], m[1][2], m[2][2]];
+  const back = G.Axes.axesToRotator(X, Y, Z);
+  ok(near(back.Pitch, 30) && near(back.Yaw, -60) && near(back.Roll, 20), "rotator round trip");
+  ok(near(G.dot(G.cross(Z, X), Y), 1), "Y = Z × X (Unreal's axes)");
+}
+
+// ================================================================ 0.2 features
+const faceKeyShell = (faces, pred) => faces.filter(pred).map((f) => f.pts);
+// Closed shells grouped by key prefix (everything before the last ':')
+const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { const k = f.key.replace(/:[^:]*$/, ""); if (!m.has(k)) m.set(k, []); m.get(k).push(f.pts); } return m; };
+
+// --- version 1 files load, migrate, and build the same
+{
+  const v1 = { format: "de-hull-blockout", version: 1, settings: G.defaultSettings(), hulls: [{ id: "h1", name: "Old", sides: 8, stations: [
+    { id: "a", x: -600, z: 0, w: 280, h: 220, top: 1, bottom: 1, shape: "poly", pts: null }, { id: "b", x: 720, z: -10, w: 120, h: 90, top: 1, bottom: 1, shape: "poly", pts: null },
+    { id: "c", x: 100, z: 10, w: 300, h: 220, top: 1, bottom: 1, shape: "poly", pts: null }], parts: [], arcs: [], pins: [], engine: { enabled: true, length: 150, width: 240, height: 180, z: 5 } }] };
+  delete v1.settings.triBudget;
+  const P = G.load(JSON.stringify(v1)), h = P.hulls[0];
+  ok(P.version === 2 && h.stations.map((s) => s.id).join("") === "bca", "a version 1 hull's stations are put bow first");
+  ok(h.engines.length === 1 && h.engines[0].Z === 5 && !h.engine, "its engine becomes the engines list");
+  ok(JSON.stringify(h.style) === JSON.stringify(G.STYLE_NEUTRAL) && h.symmetric === true && Array.isArray(h.bodies), "new fields get their defaults");
+  const b = G.build(h, P.settings);
+  ok(b.engine.Name === "EngineSocket" && b.engine.Location.X === -600 && b.engine.Location.Z === 5, "EngineSocket where version 1 put it");
+  ok(JSON.stringify(G.load(G.save(P))) === JSON.stringify(P), "a migrated project round-trips");
+}
+
+// --- tilted stations and follow spine
+{
+  const { h } = fresh();
+  h.stations[0].pitch = -40; h.stations[1].pitch = -20;
+  ok(closedShell(G.loftFaces(h).map((f) => f.pts)), "a hull with pitched stations is a closed shell");
+  const r = G.ring(h.stations[0], 8), cx = r.reduce((s, p) => s + p[0], 0) / r.length;
+  ok(Math.abs(cx - h.stations[0].x) < 1e-6 && Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])) > 10, "a pitched ring tilts about its centre");
+  // a hooked prow: the keel drops steeply at the bow; following the spine keeps the rings from crossing
+  const { h: k } = fresh();
+  k.stations = [G.newStation(560, 40, 40, -420), G.newStation(640, 110, 90, -220), G.newStation(560, 200, 150, 0), G.newStation(100, 300, 220, 10), G.newStation(-600, 280, 220, 0)];
+  ok(G.crossings(k).length > 0, "upright sections on a hooked prow fold (the crossing check fires)");
+  k.followSpine = true;
+  ok(G.crossings(k).length === 0, "following the spine, the hooked prow's rings don't cross");
+  ok(closedShell(G.loftFaces(k).map((f) => f.pts)), "the hooked prow is a closed shell");
+  const pc = G.profileCoords(Object.assign({}, k.stations[1], { pitch: 30, top: 0.6 }), G.ring(Object.assign({}, k.stations[1], { pitch: 30, top: 0.6 }), 8)[1]);
+  const hp = G.halfProfile(k.stations[1], 8)[1];
+  ok(near(pc[0], hp[0], 1e-3) && near(pc[1], hp[1], 1e-3), "profileCoords inverts ring (a dragged point lands where it was)");
+}
+
+// --- character knobs
+{
+  const { h, S } = fresh();
+  const b0 = G.build(h, S);
+  h.style = Object.assign({}, G.STYLE_NEUTRAL);
+  ok(JSON.stringify(G.build(h, S).sockets) === JSON.stringify(b0.sockets), "neutral knobs change nothing");
+  h.style.length = 1.5; h.style.beam = 0.8;
+  const e = G.effectiveStations(h);
+  const L0 = Math.max(...h.stations.map((s) => s.x)) - Math.min(...h.stations.map((s) => s.x)), L1 = Math.max(...e.map((s) => s.x)) - Math.min(...e.map((s) => s.x));
+  ok(near(L1 / L0, 1.5) && near(e[2].w, h.stations[2].w * 0.8), "length and beam scale the stations");
+  h.style.hook = 1;
+  const e2 = G.effectiveStations(h);
+  ok(e2[0].z < h.stations[0].z - 50 && near(e2[4].z, h.stations[4].z), "hook droops the bow, leaves the stern");
+  h.parts.push(G.newPart("block", { X: 0, Y: 0, Z: 120 }));
+  const before = G.buildFaces(h).map((f) => f.pts.map((p) => p.map((v) => Math.round(v))).join(";")).sort().join("|");
+  const baked = G.bakeStyle(G.clone(h));
+  ok(JSON.stringify(baked.style) === JSON.stringify(G.STYLE_NEUTRAL), "bake resets the knobs");
+  const after = G.buildFaces(baked).map((f) => f.pts.map((p) => p.map((v) => Math.round(v))).join(";")).sort().join("|");
+  ok(before === after, "baking writes the knobs into the hull without changing its shape");
+  h.style = Object.assign({}, G.STYLE_NEUTRAL, { fullness: 0.6, pinchTop: 0.4 });
+  ok(closedShell(G.loftFaces(h).map((f) => f.pts)), "fullness and pinch keep the shell closed");
+}
+
+// --- variations
+{
+  const { h } = fresh();
+  const a = G.variations(h, { count: 6, range: 0.3, seed: 7, locks: { length: true } });
+  const b = G.variations(h, { count: 6, range: 0.3, seed: 7, locks: { length: true } });
+  ok(a.length === 6 && JSON.stringify(a) === JSON.stringify(b), "the same seed gives the same variations");
+  ok(a.every((v) => v.style.length === 1) && new Set(a.map((v) => v.style.beam)).size === 6, "a locked knob stays; the others vary");
+  ok(JSON.stringify(G.variations(h, { seed: 8 })) !== JSON.stringify(a), "another seed, other variations");
+  ok(a.every((v) => G.STYLE_RANGE.beam[0] <= v.style.beam && v.style.beam <= G.STYLE_RANGE.beam[1]), "variations stay in the knobs' ranges");
+}
+
+// --- bodies
+{
+  const { h, S } = fresh();
+  h.bodies.push(G.newBody("pod", { X: -100, Y: 260, Z: 0 }), G.newBody("prong"), Object.assign(G.newBody("boom", { X: -200, Y: 0, Z: -200 }), { mirror: true }));
+  const faces = G.buildFaces(h);
+  const pods = faces.filter((f) => f.src === "body");
+  const groups = new Map(); for (const f of pods) { const k = f.body + (f.mirrored ? "m" : ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f.pts); }
+  ok(groups.size === 5, `mirrored bodies off the centreline get twins; a centred one doesn't (${groups.size} shells)`);
+  ok([...groups.values()].every(closedShell), "every body is a closed shell");
+  h.bodies[0].rot = { Pitch: 10, Yaw: 20, Roll: 0 };
+  ok(closedShell(G.buildFaces(h).filter((f) => f.body === h.bodies[0].id && !f.mirrored).map((f) => f.pts)), "a rotated body stays closed");
+  const b = G.build(h, S);
+  ok(b.shells >= 6 && b.tris.length > 0, `bodies build into the mesh (${b.shells} shells)`);
+}
+
+// --- new part kinds and arrays
+{
+  for (const kind of G.PART_KINDS) {
+    const p = G.newPart(kind, { X: 0, Y: 150, Z: 100 });
+    const f = G.partFaces(p);
+    ok(f.length >= 4 && closedShell(f.filter((x) => !x.mirrored).map((x) => x.pts)), `${kind} is a closed shell`);
+  }
+  const arch = Object.assign(G.newPart("ring", { X: 0, Y: 0, Z: 0 }), { arc: 180 });
+  ok(closedShell(G.partFaces(arch).map((x) => x.pts)), "an arch (half ring) is closed with end caps");
+  const ap = Object.assign(G.newPart("box", { X: 200, Y: 0, Z: 100 }), { array: { kind: "line", count: 5, step: { X: -80, Y: 0, Z: 0 } } });
+  const af = G.partFaces(ap);
+  const copies = new Set(af.map((f) => f.copy));
+  ok(copies.size === 5 && af.every((f) => f.part === ap.id), "a line array makes its copies, all one part");
+  const sh = shellsOf(af); ok([...sh.values()].every(closedShell), "every copy is closed");
+  const rp = Object.assign(G.newPart("box", { X: 0, Y: 0, Z: 300 }), { size: { X: 40, Y: 40, Z: 40 }, array: { kind: "ring", count: 4, axisZ: 0 } });
+  const rc = G.arrayCopies(rp).map((c) => [Math.round(c.pos.Y), Math.round(c.pos.Z)]);
+  ok(JSON.stringify(rc) === JSON.stringify([[0, 300], [-300, 0], [0, -300], [300, 0]]), "a ring array spaces copies round the X axis");
+  const { h } = fresh();
+  const spn = Object.assign(G.newPart("box", { X: 0, Y: 0, Z: 0 }), { size: { X: 60, Y: 60, Z: 40 }, array: { kind: "spine", count: 3, from: 400, to: -400, surface: "top" } });
+  const cs = G.arrayCopies(spn, h);
+  ok(cs.every((c) => near(c.pos.Z, G.surfaceAt(h, c.pos.X, "top")[2] + 20, 1e-6)), "a spine array sits its copies on the hull's top");
+}
+
+// --- asymmetric hulls
+{
+  const { h, S } = fresh();
+  h.symmetric = false;
+  h.stations[2].y = 60;
+  h.stations[3].ptsPort = G.halfProfile(h.stations[3], 8).map(([y, z]) => [y * 0.5, z]);
+  const lf = G.loftFaces(h);
+  ok(closedShell(lf.map((f) => f.pts)), "an asymmetric hull is a closed shell");
+  const ys = lf.flatMap((f) => f.pts.map((p) => p[1]));
+  ok(Math.max(...ys) + Math.min(...ys) > 20, "it is wider to starboard than to port");
+  const b = G.build(h, S);
+  const want = h.arcs.reduce((s, a) => s + a.count, 0);
+  ok(b.hardpoints.length === want && !b.hardpoints.some((x) => x.mirrored), `hardpoints aren't paired on an asymmetric hull (${b.hardpoints.length}/${want})`);
+}
+
+// --- engines
+{
+  const { h, S } = fresh();
+  h.engines.push(G.newEngine({ name: "Side", Y: 90, Z: -40, width: 60, height: 60, mirror: true }));
+  const b = G.build(h, S);
+  ok(b.engines.map((e) => e.Name).join(",") === "EngineSocket,EngineSocket_02,EngineSocket_03", "engine sockets: EngineSocket, then _02, _03");
+  ok(b.engines[1].Location.Y === 90 && b.engines[2].Location.Y === -90, "a mirrored engine gets its twin");
+  ok(b.hardpoints.every((x) => !b.engineBoxes.some((e) => x.base[0] <= e.max[0] + x.side / 2 && x.base[0] >= e.min[0] && x.base[1] >= e.min[1] - x.side / 2 && x.base[1] <= e.max[1] + x.side / 2 && x.base[2] >= e.min[2] - x.side / 2 && x.base[2] <= e.max[2] + x.side / 2)), "no hardpoint in any engine box");
+  const { json } = G.readGLB(G.toGLB(h, b, S));
+  ok(["EngineSocket", "EngineSocket_02", "EngineSocket_03"].every((n) => json.nodes.some((nd) => nd.name === n)), "every engine socket is a node in the GLB");
+  ok(G.shipData(h, b).EngineSocketName === "EngineSocket", "the ShipClass engine socket name stays EngineSocket");
+  const pod = G.newBody("nacelle", { X: -300, Y: 200, Z: 0 }); h.bodies.push(pod);
+  h.engines.push(G.newEngine({ name: "Nacelle", body: pod.id, width: 80, height: 80 }));
+  const be = G.engineBoxes(h).find((e) => e.name === "Nacelle");
+  ok(be && near(be.aft, -300 - 200) && near(be.y, 200), "an engine on a body sits at the body's stern");
+}
+
+// --- reference fitting
+{
+  // a box 600 long (EVE Z), 200 wide (EVE X), 100 high (EVE Y), centred at EVE Y = 30, in "game" axes off: eve axes, cm
+  const corners = []; for (const x of [-100, 100]) for (const y of [-20, 80]) for (const z of [-300, 300]) corners.push([x, y, z]);
+  const idx = (x, y, z) => corners.findIndex((c) => c[0] === x && c[1] === y && c[2] === z) + 1;
+  const quads = [[[-100, -20, -300], [100, -20, -300], [100, 80, -300], [-100, 80, -300]], [[-100, -20, 300], [-100, 80, 300], [100, 80, 300], [100, -20, 300]],
+    [[-100, -20, -300], [-100, -20, 300], [100, -20, 300], [100, -20, -300]], [[-100, 80, -300], [100, 80, -300], [100, 80, 300], [-100, 80, 300]],
+    [[-100, -20, -300], [-100, 80, -300], [-100, 80, 300], [-100, -20, 300]], [[100, -20, -300], [100, -20, 300], [100, 80, 300], [100, 80, -300]]];
+  const obj = corners.map((c) => `v ${c[0]} ${c[1]} ${c[2]}`).join("\n") + "\n" + quads.map((q) => "f " + q.map((c) => idx(...c)).join(" ")).join("\n");
+  const rt = G.refTris(G.parseOBJ(obj), { scale: 0.01 }); // EVE units -> cm x100, so 0.01 keeps these as cm
+  const s = G.fitStation(rt, 0, 8, { profile: true });
+  ok(s && near(s.w, 200, 1) && near(s.h, 100, 1) && near(s.z, 30, 1), `a station fitted to a box gets its width, height and centre (${s && [s.w, s.h, s.z]})`);
+  ok(s.pts.every(([y, z]) => y > 0.95 || Math.abs(z) > 0.95), "its fitted profile hugs the box's sides");
+  const fs = G.fitStations(rt, 5, 8, { profile: true });
+  ok(fs.length === 5 && fs[0].x > fs[4].x && near(fs[0].x, 300 - 18, 1), "fit N stations runs bow first, inset from the ends");
+}
+
+// --- library pieces
+{
+  const { h } = fresh();
+  const piece = G.starterPieces().find((p) => p.name === "Turret barbette");
+  const r = G.placePiece(h, piece, [0, 0, 150], [0, 0, 1]);
+  ok(r.parts.length === 1 && h.parts.includes(r.parts[0]) && near(r.parts[0].pos.Z, 170), "a piece placed on top sits on the surface");
+  const r2 = G.placePiece(h, piece, [0, 150, 0], [0, 1, 0]);
+  const m = G.Axes.rotatorToMatrix(r2.parts[0].rot), ax = [m[0][0], m[1][0], m[2][0]];
+  ok(near(r2.parts[0].pos.Y, 170) && r2.parts[0].mirror === true, "a piece placed on the side turns to face out, and mirrors");
+  ok(Math.abs(G.dot(ax, [0, 1, 0])) > 0.99, "the barbette's axis follows the surface normal");
+  const back = G.pieceFrom(h, "Mine", [r.parts[0].id], [], [0, 0, 150]);
+  ok(back.parts.length === 1 && near(back.parts[0].pos.Z, 20) && back.parts[0].id === r.parts[0].id, "a part saved as a piece is stored relative to its origin");
+  ok(G.starterPieces().every((p) => p.parts.every((q) => G.PART_KINDS.includes(q.kind))), "starter pieces use known part kinds");
+}
+
+// --- morph, snapshots, budget
+{
+  const { h, S } = fresh();
+  h.stations[0].shape = "box"; h.stations[4].shape = "custom"; h.stations[4].pts = [[0.2, 1], [1, 0.3], [1, -0.3], [0.2, -1]];
+  ok(G.morphProfiles(h, h.stations[0].id, h.stations[4].id, 8) === 3 && h.stations[2].shape === "custom", "morph blends the three stations between");
+  const mid = h.stations[2].pts, A = G.halfProfile(h.stations[0], 8), B = h.stations[4].pts;
+  ok(mid.every((p, j) => near(p[0], (A[j][0] + B[j][0]) / 2, 1e-3)), "the middle station is halfway");
+  const snap = G.takeSnapshot(h, "A");
+  h.stations[1].w = 999; h.style.beam = 2;
+  ok(G.restoreSnapshot(h, snap.id) && h.stations[1].w !== 999 && h.style.beam === 1 && h.snapshots.length === 1, "a snapshot puts the shape back and keeps the snapshots");
+  const b = G.build(h, S);
+  ok(b.budget === 1000 && b.shells === 1, "a frigate's triangle target and shell count");
+}
+
+console.log(`\n${n - fails}/${n} passed`);
+process.exit(fails ? 1 : 0);

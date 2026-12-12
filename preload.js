@@ -1,0 +1,20 @@
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("native", {
+  argFile: () => ipcRenderer.invoke("argFile"),
+  saveFile: (o) => ipcRenderer.invoke("saveFile", o),
+  openFile: () => ipcRenderer.invoke("openFile"),
+  readFile: (p) => ipcRenderer.invoke("readFile", p),
+  exportHull: (o) => ipcRenderer.invoke("exportHull", o),
+  pickPath: (o) => ipcRenderer.invoke("pickPath", o),
+  defaultExportPath: (name) => ipcRenderer.invoke("defaultExportPath", name),
+  exists: (p) => ipcRenderer.invoke("exists", p),
+  sdInfo: (dir) => ipcRenderer.invoke("sdInfo", dir),
+  sdExport: (o) => ipcRenderer.invoke("sdExport", o),
+  libLoad: () => ipcRenderer.invoke("libLoad"),
+  libSave: (d) => ipcRenderer.invoke("libSave", d),
+  refDir: () => ipcRenderer.invoke("refDir"),
+  savePng: (o) => ipcRenderer.invoke("savePng", o),
+  showItem: (p) => ipcRenderer.send("showItem", p),
+  setDirty: (d) => ipcRenderer.send("setDirty", d),
+  setTitle: (t) => ipcRenderer.send("setTitle", t),
+});

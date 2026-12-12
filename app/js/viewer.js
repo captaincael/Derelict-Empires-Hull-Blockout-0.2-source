@@ -1,0 +1,390 @@
+// The 3D viewport: the finished blockout (hull, bodies, parts, platforms, socket holes), station rings and handles
+// (of the main hull and every body), a custom station's profile points, the selected part's or body's outline, the
+// engine keep-out boxes, hardpoint locators with their arcs, the coverage heatmap, and the reference underlay.
+// Everything comes in game space (cm, X forward, Y right, Z up) and maps to three.js as (X, Z, Y), like the Ship
+// Designer; the mapping is a mirror, so triangle winding is reversed here.
+import * as THREE from "../vendor/three/build/three.module.js";
+import { OrbitControls } from "../vendor/three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "../vendor/three/examples/jsm/controls/TransformControls.js";
+
+const G = window.Geom;
+const T = (p) => new THREE.Vector3(p[0], p[2], p[1]);
+const fromT = (v) => [v.x, v.z, v.y];
+const COL = { hull: 0x8a929c, body: 0x8f97a1, part: 0x949ba6, platform: 0x9b927f, socket: 0x24272c, edge: 0x15181c, station: 0x5aa2ff, bodyStation: 0x7bd88f, sel: 0xffd166, engine: 0xe58a3a, pin: 0xff6ad5, ref: 0x9fc6ff, pt: 0xffffff };
+const TYPE_COL = { Ballistic_Hardpoint: 0xe0b341, Missile_Hardpoint: 0xe5605f, Energy_Hardpoint: 0x4fc3f7, Hybrid_Hardpoint: 0xb388ff, Composite_Hardpoint: 0x7bd88f };
+const TINTS = { Gold: 0xc9a54a, Steel: 0x7f93a8, Verdigris: 0x5f9c8a, Rust: 0xa9654a, Bone: 0xd8cfbd };
+const heatColor = (v) => {
+  const c = new THREE.Color();
+  if (v < 0.5) c.setRGB(0.85, 0.29 + (0.76 - 0.29) * (v / 0.5), 0.23);
+  else c.setRGB(0.85 - (0.85 - 0.18) * ((v - 0.5) / 0.5), 0.76 - (0.76 - 0.75) * ((v - 0.5) / 0.5), 0.23 + (0.44 - 0.23) * ((v - 0.5) / 0.5));
+  return c;
+};
+
+class Viewer {
+  constructor(host, cb) {
+    this.host = host; this.cb = cb || {};
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(window.devicePixelRatio || 1);
+    this.renderer.setClearColor(0x15171a);
+    host.appendChild(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.persp = new THREE.PerspectiveCamera(40, 1, 1, 400000);
+    this.ortho = new THREE.OrthographicCamera(-1000, 1000, 1000, -1000, -400000, 400000);
+    this.camera = this.persp;
+    this.camera.position.set(1400, 900, 1600);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true; this.controls.dampingFactor = 0.15;
+    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x30281f, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 2, 1.4); this.scene.add(sun);
+    const fill = new THREE.DirectionalLight(0x9fb4ff, 0.5); fill.position.set(-1.5, -0.5, -1); this.scene.add(fill);
+    this.grid = new THREE.GridHelper(4000, 40, 0x2a3038, 0x20252b); this.scene.add(this.grid);
+    this.refGroup = new THREE.Group(); this.scene.add(this.refGroup);
+    this.root = new THREE.Group(); this.scene.add(this.root);
+    this.overlay = new THREE.Group(); this.scene.add(this.overlay);
+    this.labels = document.createElement("div"); this.labels.className = "vlabels"; host.appendChild(this.labels);
+    this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
+    this.gizmo.setSize(0.8);
+    this.scene.add(this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo);
+    this.gizmo.addEventListener("dragging-changed", (e) => {
+      this.controls.enabled = !e.value;
+      if (e.value) this.cb.onDragStart && this.cb.onDragStart(this.dragTarget);
+      else { this.cb.onDragEnd && this.cb.onDragEnd(this.dragTarget); this.justDragged = true; }
+    });
+    this.gizmo.addEventListener("objectChange", () => { if (this.dragTarget && this.gizmo.object) this.cb.onDrag && this.cb.onDrag(this.dragTarget, fromT(this.gizmo.object.position)); });
+    this.ray = new THREE.Raycaster();
+    this.ray.params.Line = { threshold: 6 };
+    this.pickables = [];
+    this.ctx = {};
+    this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, ref: true, look: "shaded", tint: "Steel", ortho: false, hidden: {}, locked: {} };
+    let down = null;
+    this.renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+    this.renderer.domElement.addEventListener("pointerup", (e) => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || e.button !== 0) return;
+      if (this.justDragged) { this.justDragged = false; return; }
+      this.click(e);
+    });
+    new ResizeObserver(() => this.resize()).observe(host);
+    this.resize();
+    const loop = () => { requestAnimationFrame(loop); this.controls.update(); this.renderer.render(this.scene, this.camera); this.placeLabels(); };
+    loop();
+  }
+  resize() {
+    const w = Math.max(10, this.host.clientWidth), h = Math.max(10, this.host.clientHeight);
+    this.renderer.setSize(w, h); this.persp.aspect = w / h; this.persp.updateProjectionMatrix();
+    this.fitOrtho();
+  }
+  fitOrtho() {
+    const w = Math.max(10, this.host.clientWidth), h = Math.max(10, this.host.clientHeight);
+    const half = this.orthoHalf || 1200;
+    this.ortho.left = -half * w / h; this.ortho.right = half * w / h; this.ortho.top = half; this.ortho.bottom = -half;
+    this.ortho.updateProjectionMatrix();
+  }
+  setOrtho(on) {
+    if (!!on === this.opts.ortho) return;
+    const from = this.camera, to = on ? this.ortho : this.persp;
+    to.position.copy(from.position); to.up.copy(from.up);
+    if (on) { const d = from.position.distanceTo(this.controls.target); this.orthoHalf = d * Math.tan((this.persp.fov * Math.PI) / 360); this.fitOrtho(); }
+    this.camera = to; this.controls.object = to; this.gizmo.camera = to;
+    this.opts.ortho = !!on; this.controls.update();
+  }
+  clear(group) { for (const o of [...group.children]) { group.remove(o); o.traverse((x) => { x.geometry && x.geometry.dispose(); if (x.material) [].concat(x.material).forEach((m) => m.dispose()); }); } }
+
+  // The mesh of a build: vertex colours by kind (or heat), with the look applied. hidden: { layer: true }.
+  meshOf(b, heat, look, hidden) {
+    const faceHeat = new Map();
+    if (heat) for (const h of heat) if (h.v >= 0) faceHeat.set(h.face, Math.max(faceHeat.get(h.face) ?? 0, h.v));
+    const pos = [], nrm = [], col = [], faceOf = [];
+    const c = new THREE.Color(), tint = new THREE.Color(TINTS[this.opts.tint] || TINTS.Steel);
+    for (const t of b.tris) {
+      const f = t.face >= 0 ? b.faces[t.face] : null;
+      if (f && hidden && hidden[f.layer]) continue;
+      for (const p of [t.a, t.c, t.b]) { pos.push(p[0], p[2], p[1]); nrm.push(t.n[0], t.n[2], t.n[1]); }
+      if (heat && faceHeat.has(t.face)) c.copy(heatColor(faceHeat.get(t.face))).lerp(new THREE.Color(COL.hull), 0.35);
+      else if (look === "clay") c.setHex(t.kind === "socket" ? 0x5a554e : 0xb9b2a6);
+      else if (look === "tint") { c.copy(tint); if (t.kind === "socket") c.multiplyScalar(0.35); else if (f && f.src === "part") c.offsetHSL(0, -0.05, 0.06); else if (t.kind === "platform") c.offsetHSL(0, 0, -0.08); }
+      else c.setHex(t.kind === "hull" && f && f.src === "body" ? COL.body : COL[t.kind] || COL.hull);
+      for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+      faceOf.push(t.face);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    const mat = look === "silhouette" ? new THREE.MeshBasicMaterial({ color: 0x0b0b0b, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({ vertexColors: true, metalness: look === "clay" ? 0 : 0.25, roughness: look === "clay" ? 0.9 : 0.7, flatShading: true, wireframe: this.opts.wire, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.userData = { kind: "surface", faceOf };
+    return mesh;
+  }
+
+  // hull: the hull's data; b: Geom.build's result; sel: { kind, id }; heat: Geom.heat's points or null
+  // meshOnly (during a gizmo drag): redo the mesh and edges, keep the overlays and the gizmo's object.
+  show(hull, b, sel, heat, meshOnly) {
+    this.hull = hull; this.b = b; this.sel = sel || {};
+    const look = this.opts.look, sil = look === "silhouette";
+    this.renderer.setClearColor(sil ? 0xffffff : 0x15171a);
+    this.grid.visible = !sil;
+    this.clear(this.root);
+    if (!meshOnly) { this.clear(this.overlay); this.labels.innerHTML = ""; this.labelList = []; }
+    this.pickables = this.pickables.filter((o) => meshOnly && o.userData.kind !== "surface");
+    this.showRef(this.ctx && this.ctx.refTris);
+    if (!hull || !b) { this.gizmo.detach(); return; }
+    const mesh = this.meshOf(b, heat, look, this.opts.hidden);
+    this.root.add(mesh); this.pickables.push(mesh); this.mesh = mesh;
+    // --- edges: the face outlines (not the triangles), and socket rims
+    if (!sil) {
+      const ep = [];
+      for (const f of b.faces) { if (this.opts.hidden[f.layer]) continue; for (let i = 0; i < f.pts.length; i++) { const a = f.pts[i], q = f.pts[(i + 1) % f.pts.length]; ep.push(a[0], a[2], a[1], q[0], q[2], q[1]); } }
+      for (const h of b.hardpoints) if (h.platform) for (const f of h.platform) for (let i = 0; i < 4; i++) { const a = f.pts[i], q = f.pts[(i + 1) % 4]; ep.push(a[0], a[2], a[1], q[0], q[2], q[1]); }
+      const eg = new THREE.BufferGeometry(); eg.setAttribute("position", new THREE.Float32BufferAttribute(ep, 3));
+      this.root.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: COL.edge, transparent: true, opacity: look === "clay" ? 0.35 : 0.85 })));
+    }
+    // --- grid under the hull
+    const bb = new THREE.Box3().setFromObject(mesh);
+    if (bb.isEmpty()) bb.set(new THREE.Vector3(-500, -200, -200), new THREE.Vector3(500, 200, 200));
+    const span = Math.max(400, bb.getSize(new THREE.Vector3()).length());
+    this.grid.scale.setScalar(span / 2000);
+    this.grid.position.set(0, bb.min.y - 40, 0);
+    this.bounds = bb;
+    if (meshOnly) { this.refreshStations(hull); return; }
+    if (sil) { this.gizmo.detach(); return; }
+    // --- stations: rings of the main hull and every body; handles for the ones being edited
+    this.stationGroup = new THREE.Group(); this.overlay.add(this.stationGroup);
+    this.refreshStations(hull, true);
+    // --- selected part / body outline and gizmo
+    const part = this.sel.kind === "part" && hull.parts.find((p) => p.id === this.sel.id);
+    const body = this.sel.kind === "body" && hull.bodies.find((p) => p.id === this.sel.id);
+    let attached = this.attachedStation;
+    if (part || body) {
+      const pf = b.faces.filter((f) => (part ? f.part === part.id : f.body === body.id));
+      const op = [];
+      for (const f of pf) for (let i = 0; i < f.pts.length; i++) { const a = f.pts[i], q = f.pts[(i + 1) % f.pts.length]; op.push(a[0], a[2], a[1], q[0], q[2], q[1]); }
+      const og = new THREE.BufferGeometry(); og.setAttribute("position", new THREE.Float32BufferAttribute(op, 3));
+      const ol = new THREE.LineSegments(og, new THREE.LineBasicMaterial({ color: COL.sel, depthTest: false, transparent: true }));
+      ol.renderOrder = 4; this.overlay.add(ol);
+      const layer = part ? part.layer : body.layer;
+      if (!this.opts.locked[layer]) {
+        const at = part ? (part.kind === "strut" ? part.from : part.pos) : body.pos;
+        const anchor = new THREE.Object3D(); anchor.position.copy(T(G.styleScalePoint(hull, [at.X, at.Y, at.Z]))); this.overlay.add(anchor);
+        this.attach(anchor, { kind: part ? "part" : "body", id: (part || body).id }, { x: true, y: true, z: true });
+        attached = true;
+      }
+    }
+    if (!attached) this.gizmo.detach();
+    // --- engine keep-outs
+    for (const e of b.engineBoxes || []) {
+      const size = [e.max[0] - e.min[0], e.max[1] - e.min[1], e.max[2] - e.min[2]];
+      const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0], size[2], size[1])), new THREE.LineDashedMaterial({ color: COL.engine, dashSize: 12, gapSize: 8 }));
+      box.computeLineDistances();
+      box.position.copy(T([(e.min[0] + e.max[0]) / 2, (e.min[1] + e.max[1]) / 2, (e.min[2] + e.max[2]) / 2]));
+      this.overlay.add(box);
+    }
+    if (this.opts.hardpoints) for (const es of b.engines || []) this.locator(es, COL.engine, 30, es.Name, false);
+    // --- hardpoints and their arcs
+    if (this.opts.hardpoints) for (const h of b.hardpoints) {
+      const on = (this.sel.kind === "hardpoint" && this.sel.id === h.name) || (this.sel.kind === "arc" && this.sel.id === h.arcId);
+      const color = on ? COL.sel : TYPE_COL[h.type] || 0xffffff;
+      const r = h.side / 2;
+      const sq = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, q]) => T(G.add(G.add(h.pos, G.mul(h.axes.X, a * r * 1.06)), G.add(G.mul(h.axes.Y, q * r * 1.06), G.mul(h.axes.Z, 0.6)))));
+      const sl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sq), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+      sl.renderOrder = 6; this.overlay.add(sl);
+      const pick = new THREE.Mesh(new THREE.SphereGeometry(Math.max(8, r * 0.35), 10, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: on ? 0.9 : 0.55, depthTest: false }));
+      pick.position.copy(T(h.turret)); pick.renderOrder = 6; pick.userData = { kind: "hardpoint", id: h.name };
+      this.overlay.add(pick); this.pickables.push(pick);
+      this.locator(h.socket, color, Math.max(20, h.side * 0.6), h.name, on);
+      if (this.opts.arcs && (on || this.sel.kind !== "arc" && this.sel.kind !== "hardpoint")) this.arcFan(h, color, on);
+    }
+    if (this.opts.hardpoints) for (const pin of hull.pins || []) {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(9), new THREE.MeshBasicMaterial({ color: COL.pin, depthTest: false }));
+      m.position.copy(T([pin.Location.X, pin.Location.Y, pin.Location.Z])); m.renderOrder = 7; this.overlay.add(m);
+    }
+    // --- heat dots
+    if (heat && heat.length) {
+      const hp = [], hc = [];
+      for (const h of heat) { if (h.v < 0) continue; const p = G.add(h.p, G.mul(h.n, 1.5)); hp.push(p[0], p[2], p[1]); const cc = heatColor(h.v); hc.push(cc.r, cc.g, cc.b); }
+      const hg = new THREE.BufferGeometry(); hg.setAttribute("position", new THREE.Float32BufferAttribute(hp, 3)); hg.setAttribute("color", new THREE.Float32BufferAttribute(hc, 3));
+      this.overlay.add(new THREE.Points(hg, new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, vertexColors: true })));
+    }
+  }
+  // Station rings (all owners), handles (the owner being edited), and the selected custom station's profile points.
+  // full: (re)attach the gizmo to the selected station or point; else (a live drag) just redraw the rings.
+  refreshStations(hull, full) {
+    if (!this.stationGroup) return;
+    if (!full) {
+      // a live drag: redraw the ring lines only (the handles stay, one of them is the gizmo's)
+      if (this.ringLines) this.clear(this.ringLines);
+      if (!this.opts.stations || !this.ringLines) return;
+      const target = this.ctx.target || null, sel = this.sel || {}, showAll = this.ctx.stationsOn !== false;
+      for (const r of G.stationRings(hull)) {
+        const mine = r.owner === target; if (!showAll && !mine) continue;
+        const on = (sel.kind === "station" || sel.kind === "stpt") && sel.id === r.id;
+        const lg = new THREE.BufferGeometry().setFromPoints(r.ring.concat([r.ring[0]]).map(T));
+        this.ringLines.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: on ? COL.sel : r.owner ? COL.bodyStation : COL.station, transparent: true, opacity: on ? 1 : mine ? 0.8 : 0.3, depthTest: !on })));
+      }
+      return;
+    }
+    this.clear(this.stationGroup);
+    this.ringLines = new THREE.Group(); this.stationGroup.add(this.ringLines);
+    this.pickables = this.pickables.filter((o) => o.userData.kind !== "station" && o.userData.kind !== "stpt");
+    this.attachedStation = false;
+    if (!this.opts.stations) return;
+    const rings = G.stationRings(hull), target = this.ctx.target || null, sel = this.sel || {};
+    const showAll = this.ctx.stationsOn !== false;
+    for (const r of rings) {
+      const mine = r.owner === target;
+      if (!showAll && !mine) continue;
+      const on = (sel.kind === "station" || sel.kind === "stpt") && sel.id === r.id;
+      const base = r.owner ? COL.bodyStation : COL.station;
+      const lg = new THREE.BufferGeometry().setFromPoints(r.ring.concat([r.ring[0]]).map(T));
+      const line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: on ? COL.sel : base, transparent: true, opacity: on ? 1 : mine ? 0.8 : 0.3, depthTest: !on }));
+      this.ringLines.add(line);
+      if (!mine) continue;
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(on ? 9 : 7, 12, 8), new THREE.MeshBasicMaterial({ color: on ? COL.sel : base, depthTest: false }));
+      hd.renderOrder = 5;
+      hd.position.copy(T(G.add(r.top, [0, 0, 30])));
+      hd.userData = { kind: "station", id: r.id, owner: r.owner };
+      this.stationGroup.add(hd); this.pickables.push(hd);
+      if (on && sel.kind === "station") { this.attach(hd, { kind: "station", id: r.id, owner: r.owner }, { x: true, y: true, z: false }); this.attachedStation = true; }
+      // profile points of a selected custom station: starboard (and port when it has its own)
+      if (on && r.station.shape === "custom") {
+        const m = r.sides / 2;
+        const pts = r.ring.slice(0, m).map((p, i) => ({ p, i, side: 1 }));
+        if (r.asymmetric && r.station.ptsPort) r.ring.slice(m).reverse().forEach((p, i) => pts.push({ p, i, side: -1 }));
+        for (const q of pts) {
+          const pon = sel.kind === "stpt" && sel.i === q.i && sel.side === q.side;
+          const ph = new THREE.Mesh(new THREE.BoxGeometry(pon ? 10 : 7, pon ? 10 : 7, pon ? 10 : 7), new THREE.MeshBasicMaterial({ color: pon ? COL.sel : COL.pt, depthTest: false }));
+          ph.renderOrder = 6; ph.position.copy(T(q.p));
+          ph.userData = { kind: "stpt", id: r.id, owner: r.owner, i: q.i, side: q.side };
+          this.stationGroup.add(ph); this.pickables.push(ph);
+          if (pon) {
+            // drag in the station's plane: three's Y (game Z) and Z (game Y) for an upright station
+            this.attach(ph, { kind: "stpt", id: r.id, owner: r.owner, i: q.i, side: q.side }, { x: false, y: true, z: true });
+            this.attachedStation = true;
+          }
+        }
+      }
+    }
+  }
+  // The reference OBJ as a translucent ghost (cached: rebuilt only when its transform changes).
+  showRef(rt) {
+    const want = rt && rt.visible !== false && this.opts.ref ? rt : null;
+    if (want === this.refShown && want && this.refMesh) { this.refMesh.material.opacity = want.opacity; return; }
+    this.clear(this.refGroup); this.refMesh = null; this.refShown = want;
+    if (!want) return;
+    const P = want.P, F = want.F, pos = new Float32Array(F.length * 3);
+    for (let i = 0; i < F.length; i += 3) {
+      const ids = [F[i], F[i + 2], F[i + 1]]; // reversed: the axis swap is a mirror
+      for (let k = 0; k < 3; k++) { const j = ids[k] * 3; pos[(i + k) * 3] = P[j]; pos[(i + k) * 3 + 1] = P[j + 2]; pos[(i + k) * 3 + 2] = P[j + 1]; }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: COL.ref, transparent: true, opacity: want.opacity ?? 0.25, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }));
+    m.renderOrder = 2; this.refGroup.add(m); this.refMesh = m;
+  }
+  attach(obj, target, axes) {
+    this.dragTarget = target;
+    this.gizmo.attach(obj);
+    this.gizmo.showX = axes.x; this.gizmo.showY = axes.y; this.gizmo.showZ = axes.z;
+  }
+  // A socket's axes: X red, Y green, Z (out of the hull) blue, from its rotator.
+  locator(sock, color, size, name, on) {
+    const m = G.Axes.rotatorToMatrix(sock.Rotation);
+    const o = [sock.Location.X, sock.Location.Y, sock.Location.Z];
+    const ax = [[m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]];
+    [0xe5605f, 0x2fae74, 0x5aa2ff].forEach((cc, i) => {
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([T(o), T(G.add(o, G.mul(ax[i], size * (i === 2 ? 1.2 : 0.7))))]), new THREE.LineBasicMaterial({ color: cc, depthTest: false, transparent: true }));
+      l.renderOrder = 6; this.overlay.add(l);
+    });
+    if (this.opts.labels) {
+      const el = document.createElement("div"); el.className = "vlabel" + (on ? " sel" : ""); el.textContent = name;
+      this.labels.appendChild(el); this.labelList.push({ el, p: T(o) });
+    }
+  }
+  // The arc as a translucent patch of sphere round the turret pivot.
+  arcFan(h, color, on) {
+    const a = this.hull.arcs.find((x) => x.id === h.arcId);
+    if (!a) return;
+    const yaw0 = h.mirrored ? -a.yaw : a.yaw, H = Math.min(360, a.h), V = Math.min(180, a.v);
+    const R = Math.max(80, h.side * 3);
+    const nh = Math.max(2, Math.ceil(H / 10) + 1), nv = Math.max(2, Math.ceil(V / 10) + 1);
+    const pts = [], idx = [];
+    for (let i = 0; i < nh; i++) for (let j = 0; j < nv; j++) {
+      const yaw = yaw0 - H / 2 + (H * i) / (nh - 1), pitch = Math.max(-90, Math.min(90, a.pitch - V / 2 + (V * j) / (nv - 1)));
+      const d = G.dirFromYawPitch(yaw, pitch), p = G.add(h.turret, G.mul(d, R));
+      pts.push(p[0], p[2], p[1]);
+    }
+    for (let i = 0; i + 1 < nh; i++) for (let j = 0; j + 1 < nv; j++) { const k = i * nv + j; idx.push(k, k + nv, k + 1, k + 1, k + nv, k + nv + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: on ? 0.16 : 0.07, side: THREE.DoubleSide, depthWrite: false }));
+    this.overlay.add(m);
+    const corner = (i, j) => new THREE.Vector3(pts[(i * nv + j) * 3], pts[(i * nv + j) * 3 + 1], pts[(i * nv + j) * 3 + 2]);
+    const rim = [];
+    for (let i = 0; i < nh; i++) rim.push(corner(i, 0)); for (let j = 0; j < nv; j++) rim.push(corner(nh - 1, j));
+    for (let i = nh - 1; i >= 0; i--) rim.push(corner(i, nv - 1)); for (let j = nv - 1; j >= 0; j--) rim.push(corner(0, j));
+    const o = T(h.turret);
+    const lm = new THREE.LineBasicMaterial({ color, transparent: true, opacity: on ? 0.7 : 0.3 });
+    this.overlay.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(rim), lm));
+    if (H < 360) this.overlay.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([o, corner(0, 0), o, corner(nh - 1, 0), o, corner(0, nv - 1), o, corner(nh - 1, nv - 1)]), lm));
+  }
+  placeLabels() {
+    if (!this.labelList || !this.labelList.length) return;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    for (const l of this.labelList) {
+      const v = l.p.clone().project(this.camera);
+      const vis = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2;
+      l.el.style.display = vis ? "" : "none";
+      if (vis) l.el.style.transform = `translate(${((v.x + 1) / 2) * w + 8}px, ${((1 - v.y) / 2) * h - 8}px)`;
+    }
+  }
+  click(e) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.ray.setFromCamera(p, this.camera);
+    const handles = this.pickables.filter((o) => o.userData.kind !== "surface");
+    const hh = this.ray.intersectObjects(handles, false)[0];
+    if (hh && !this.placing) { this.cb.onPick && this.cb.onPick(hh.object.userData); return; }
+    const hits = this.mesh ? this.ray.intersectObject(this.mesh, false) : [];
+    // skip faces on locked layers (they can't be picked)
+    const hit = hits.find((x) => { const f = this.b.faces[this.mesh.userData.faceOf[x.faceIndex]]; return this.placing || !f || !(this.cb.isLocked && this.cb.isLocked(f.layer)); });
+    if (!hit) { this.cb.onPick && this.cb.onPick({ kind: "none" }); return; }
+    const face = this.mesh.userData.faceOf[hit.faceIndex];
+    const f = this.b.faces[face];
+    this.cb.onPick && this.cb.onPick({ kind: "surface", point: fromT(hit.point), face, part: f ? f.part : null, body: f ? f.body : null, alt: e.altKey });
+  }
+  setPlacing(on) { this.placing = on; this.renderer.domElement.style.cursor = on ? "crosshair" : ""; }
+  // Camera presets: persp, top, side, front, aft, under; frame the hull.
+  view(kind) {
+    const bb = this.bounds || new THREE.Box3(new THREE.Vector3(-500, -200, -200), new THREE.Vector3(500, 200, 200));
+    const c = bb.getCenter(new THREE.Vector3()), r = Math.max(200, bb.getSize(new THREE.Vector3()).length() * 0.5);
+    const d = r / Math.tan((this.persp.fov * Math.PI) / 360) * 1.1;
+    const dirs = { persp: [0.75, 0.5, 0.85], top: [0, 1, 0.0001], side: [0.0001, 0, 1], front: [1, 0.0001, 0], aft: [-1, 0.15, 0.0001], under: [0, -1, 0.0001] };
+    const v = new THREE.Vector3(...(dirs[kind] || dirs.persp)).normalize().multiplyScalar(d);
+    this.camera.position.copy(c).add(v);
+    this.controls.target.copy(c);
+    this.camera.up.set(0, 1, 0);
+    if (this.opts.ortho) { this.orthoHalf = r * 1.1; this.fitOrtho(); this.ortho.zoom = 1; this.ortho.updateProjectionMatrix(); }
+    this.controls.update();
+  }
+  set(opt, v) { this.opts[opt] = v; }
+  snapshot() { return this.renderer.domElement.toDataURL("image/png"); }
+  // A small picture of a hull (variations): its own scene and an offscreen renderer, three-quarter view.
+  thumbnail(hull, b, w = 220, h = 150) {
+    if (!this.thumbR) { this.thumbR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); }
+    const R = this.thumbR; R.setSize(w, h); R.setClearColor(this.opts.look === "silhouette" ? 0xffffff : 0x1b1e22);
+    const sc = new THREE.Scene();
+    sc.add(new THREE.HemisphereLight(0xdfe8ff, 0x30281f, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 2, 1.4); sc.add(sun);
+    const m = this.meshOf(b, null, this.opts.look === "silhouette" ? "silhouette" : this.opts.look, this.opts.hidden);
+    sc.add(m);
+    const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3()), r = Math.max(100, bb.getSize(new THREE.Vector3()).length() * 0.5);
+    const cam = new THREE.PerspectiveCamera(32, w / h, 1, 400000);
+    cam.position.copy(c).add(new THREE.Vector3(0.75, 0.5, 0.85).normalize().multiplyScalar(r / Math.tan((32 * Math.PI) / 360) * 1.05));
+    cam.lookAt(c);
+    R.render(sc, cam);
+    const url = R.domElement.toDataURL("image/png");
+    m.geometry.dispose(); m.material.dispose();
+    return url;
+  }
+}
+
+window.HBViewer = Viewer;
+window.dispatchEvent(new Event("viewer-ready"));

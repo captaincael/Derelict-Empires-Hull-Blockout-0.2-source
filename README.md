@@ -1,0 +1,131 @@
+# Derelict Empires Hull Blockout (source, v0.2)
+
+Low-poly hull blockout tool for *Derelict Empires* ships, after the "Derelict Empire hull blockout tool" plan (Dec 11,
+2026). Loosely modeled on FreeShip without the hydrostatics: one 3D viewport, the hull only, and hardpoints (square
+sockets) placed from arcs of fire the designer defines. Turrets and engines are separate models attached in post.
+Electron app; plain HTML/CSS/JS with no build step, like the Ship Designer, the Research Designer and the
+Cartographer. three.js is vendored into `app/vendor` by `npm run vendor`.
+
+## Run from source
+
+    npm install
+    npm run vendor
+    npm start
+
+## Build the Windows app
+
+    npm run build-win
+
+The portable app goes to `dist/Derelict Empires Hull Blockout-win32-x64/`. The installed copy lives in
+`Tools/Derelict-Empires-Hull-Blockout-0.2-win64/`, which `Derelict_Empires/HyBrazil/hull-blockout.hybrazil.json`
+points the Hyperborea editor at (it opens `.dehull` files).
+
+## Using it
+
+- **Hulls** (left): a project (`.dehull`, one JSON file) holds a family of hulls; *Duplicate* (Ctrl+D) makes a
+  variant with its own copy of everything.
+- **Hull**: spine and cross-sections, for the main hull or (the *Editing* list) any body. Stations loft in list
+  order, bow first (▲ ▼ reorder them); each is a profile lofted to the next. A profile is `poly` (a regular polygon
+  with a flat top), `box` (chamfered) or `custom` (drag the starboard points in the profile box, or select a point
+  on the station in the view and drag it), with width, height, Z, Top / Bottom width scales and **pitch** (tilts
+  the section; + leans its top forward). *Follow spine* pitches every section square to the keel, so a hooked prow
+  lofts cleanly; a warning says when two rings cross. *Symmetric* off lets a station move sideways (Y) and give the
+  port side its own points. *Morph profiles* blends the stations between two. *Fit to reference* fits the selected
+  station to the reference model. With *Soft* on (S), dragging a station moves its neighbours with a falloff.
+- **Shape**: character knobs that reshape the whole hull without touching its stations: length, beam, height, bow
+  sharpness, stern bluntness, hook (bow droop), arch, fullness (diamond to box), top and bottom pinch. They
+  multiply what the stations say (parts, bodies and engines follow), so a knob back at its default undoes itself;
+  *Bake* writes them in. *Variations* (V) makes 6 or 12 seeded alternatives by moving the unlocked knobs (and
+  optionally the parts) within a range: *Use* or *Keep* (a new hull). *Snapshots* keep a shape; B flips between
+  the selected one and the hull as it is.
+- **Bodies**: lofted bodies beside the main hull, each with its own stations (pods, booms, prongs, nacelles),
+  placed, rotated and mirrored like parts. Each is its own closed shell.
+- **Parts**: boxes, superstructure blocks, wedges, plates, fins, curved fins (bent along an arc), sponsons,
+  cylinders (cones, flared nozzles), struts (between two points), rings and arches. *Array* repeats a part along a
+  line, round the hull's X axis, or along the top, side or bottom of the hull. Parts with the same *Group* move
+  together; *Layer* (Structure, Detail, Greebles) lets the view hide or lock them (Shift+click a layer to lock).
+  Separate closed shells, no booleans. Drag with the gizmo.
+- **Library**: pieces to drop onto any hull: they snap to the surface, face out of it, and are mirrored off the
+  centreline (Alt: one side). Starter pieces, plus your own (*→ Library* on a part or group), kept in
+  `hull-blockout-library.json` in the app's user data, for every project.
+- **Reference**: an OBJ to trace over (e.g. a converted EVE hull from `Pictures\Eveonline_model_ref`), shown as a
+  ghost; EVE or game axes, scale, offset, yaw, flip. *Match this hull's length* lines it up; *Fit the main hull*
+  replaces the stations with N cut from it (with profiles). Its cut shows in the profile box. Never exported.
+- **Arcs**: as before. On an asymmetric hull hardpoints are placed one by one, not in mirrored pairs.
+- **Engines**: one or more, each at the stern of the main hull or of a body, offset in Y and Z, optionally mirrored.
+  Sockets `EngineSocket` (the ShipClass's `EngineSocketName`), then `EngineSocket_02`, `_03` ...
+- **Hardpoints**, **Settings**: as before; Settings adds a triangle target per hull class (*Class* in the Hull tab).
+  The header and status bar show triangles against it (amber over, red over twice) and the shell count.
+- **View**: 1–6 views, O orthographic, looks (shaded, clay, silhouette, tint), layers, hardpoint overlay on or off,
+  reference on or off, and a screenshot button.
+
+Files from 0.1 (format 1) open as they were: stations are put bow first and the engine becomes the engines list;
+they save as format 2.
+
+### How hardpoints are placed
+
+Every edit re-solves (a few ms to tens of ms):
+
+1. **Candidates**: points on every face on a grid (*Sample step*), plus the centreline.
+2. **Facing**: a candidate's face must be within *Max tilt* of the arc's centre.
+3. **Coverage**: rays from the turret pivot (*Turret height* above the socket) across the arc (*Ray step*),
+   weighted by cos(pitch); the share not blocked by the hull, its parts, platforms already placed, and (optionally)
+   other hardpoints' turret volumes (a sphere of *Turret radius*).
+4. **Constraints**: spacing between socket rims, the engine box, socket depth (the hull must be thick enough
+   under a flush socket).
+5. **Symmetry**: a hardpoint on the centreline is its own mirror; one off it is placed with its mirror twin (for an
+   arc on the centreline, e.g. Dorsal, the twin counts toward the arc; for a sided arc, e.g. Port, the twin is on
+   the mirrored arc, named Starboard, and Count is per side).
+6. **Order**: pins first, then arcs by priority, then size; each hardpoint takes the best spot left.
+
+The socket is **flush** (the face inset and extruded inward: a square hole with walls and a floor, no booleans)
+when a face is flat enough (*Flatness*) and big enough for the socket plus its rim; otherwise a **platform**
+(a barbette block, sunk into the hull) is raised under it, at a small *Platform penalty* in the score.
+
+A socket's frame: Z out of the hull, X toward the arc's centre (in the socket's plane), Y = Z × X; written as an
+Unreal rotator like the game's sockets. Names are `<Arc>_<Type><NN>` (e.g. `DorsalTurret_Ballistic01`), so the
+Ship Designer's name-vs-type check agrees.
+
+## Export (Ctrl+E)
+
+One dialog, two ways out.
+
+**File**: one GLB that holds everything, and optionally a `<Name>.sockets.json` beside it.
+
+| In the GLB | What |
+|---|---|
+| mesh | one mesh (primitives *Hull* and *Socket*, flat normals) |
+| socket nodes | a child node (an empty) per socket and `EngineSocket`, its transform the socket's; `extras.de_socket` is the game's `MeshSocket` (Name, Location cm, Rotation), `extras.de_hardpoint` the type, size, side, mount, coverage and arc |
+| `extras.de_ship` (file level) | what a `DE::ShipClass` needs: `Sockets`, `WeaponHardpoints`, `MeshBoundsOrigin` / `Extent`, `EngineSocketName`, and each socket's arc |
+| `extras.de_hull_blockout` | the hull itself and the settings it was solved with: **Open** reads a hull back from the GLB |
+
+The default place is `Content/assets/Meshes/Ship_Meshes/<Name>/` in the Hyperborea project next to the tool; the
+hull remembers where it last exported. glTF is metres, Y up: game (X, Y, Z) cm -> glTF (X, Z, Y) / 100, the same
+mapping as the Ship Designer, which reads a glTF model at scale 100 with no rotation, so the hull lands in place.
+
+**Ship Designer**: writes the GLB, then adds this hull's ship to a `.deships` project (an existing one, or *New…*),
+or updates it if it's already there (found by the hull it came from, else by name), and can open the project in
+the Ship Designer. The ship is made with the Ship Designer's own model code (`shipdesigner.js` loads its
+`app/js/model.js` and `schema.js` from the installed copy next to this tool, else its source), so every other field
+is at the designer's defaults in the game's key order. Written: `Sockets` (the blockout's replace the ones it wrote
+last time; hand-made sockets stay), `WeaponHardpoints` (a weapon already chosen on a socket is kept), `Mesh`
+(`<glb name>.mesh`), the mesh bounds (and the collision box, for a new ship only), `Pawn.EngineSocketName`, and the
+model (the GLB at scale 100). The project is backed up to `.deships.bak` first. Close the project in the Ship
+Designer before exporting into it, or it keeps its own copy. Then pick weapons there and *Export to game*.
+
+## Layout
+
+| File | What it does |
+|---|---|
+| `main.js` | Electron main process: window, file dialogs, export (GLB + sidecar), the `.dehull` passed by the editor |
+| `shipdesigner.js` | Export to the Ship Designer: find it, add / update the ship in a `.deships`, launch it |
+| `preload.js` | Safe bridge (`window.native`) |
+| `app/js/geom.js` | Everything without a DOM: project model, loft, parts, ray casting, solver, heatmap, socket cutting, GLB |
+| `app/js/viewer.js` | three.js viewport: mesh, edges, stations, gizmo, locators, arc fans, heat dots |
+| `app/js/app.js` | Controller: hull list, tabs, profile editor, undo, files, export |
+| `test/geom.js` | Core tests (`npm test`): triangulation, closed shells, solver rules, socket frames, GLB |
+| `test/shipdesigner.js` | Ship Designer export (`npm test`): new project, update keeping weapons and hand-made sockets, no data errors |
+| `test/ui.js` | Drives the real app with Playwright (borrowed from the Research Designer's node_modules), exports to a temp folder |
+| `test/make_icon.js` | Draws `icon.png` / `icon.ico` |
+
+Units and axes are the game's (Unreal's): cm, degrees; X forward, Y right, Z up.

@@ -1,0 +1,20 @@
+{
+  "name": "derelict-empires-hull-blockout",
+  "productName": "Derelict Empires Hull Blockout",
+  "version": "0.2.0",
+  "description": "Low-poly hull blockout tool for Derelict Empires: lofted hulls and bodies, character knobs, variations, a kitbash library, reference fitting, arcs of fire, automatic hardpoint sockets; exports GLB with socket locators for the Ship Designer and the Hyperborea editor",
+  "main": "main.js",
+  "author": "captaincael",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "vendor": "node scripts/vendor-three.js",
+    "test": "node test/geom.js && node test/shipdesigner.js",
+    "build-win": "node scripts/vendor-three.js && electron-packager . \"Derelict Empires Hull Blockout\" --platform=win32 --arch=x64 --icon=icon.ico --out=dist --overwrite --ignore=^/dist --ignore=^/test --ignore=^/node_modules --ignore=^/scripts"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^33.2.1",
+    "three": "^0.171.0"
+  }
+}
