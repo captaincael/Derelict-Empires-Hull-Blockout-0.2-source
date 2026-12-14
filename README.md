@@ -51,6 +51,12 @@ points the Hyperborea editor at (it opens `.dehull` files).
 - **Reference**: an OBJ to trace over (e.g. a converted EVE hull from `Pictures\Eveonline_model_ref`), shown as a
   ghost; EVE or game axes, scale, offset, yaw, flip. *Match this hull's length* lines it up; *Fit the main hull*
   replaces the stations with N cut from it (with profiles). Its cut shows in the profile box. Never exported.
+- **Generate** (G, or *+ Generate…* under the hull list): whole hulls from a seed. Pick a class (it sets the length
+  range, the weapons and the triangle target), an archetype (dagger, brick, needle, hammerhead, split prow, carrier,
+  cathedral; *Any* picks one that suits the class), a length or none, and a detail level (how much of the class's
+  triangle target goes into stations, parts and greebles). A page of 6 or 12 thumbnails, one per seed; *Keep* adds a
+  hull, *Open* adds it and edits it. Each is ordinary stations, bodies, parts, engines and arcs, and the same settings
+  and seed always give the same hull.
 - **Models** (GLB or glTF, e.g. from Blender): *+ Model…* in Parts imports a file's objects as **mesh parts** (one
   each, grouped, or merged into one), each where it was in Blender; they move, rotate, stretch (Size), mirror, array,
   layer and go to the Library like any part. *Use a model…* in the Hull tab (or *+ From model…* under the hull list,
@@ -78,6 +84,8 @@ they save as format 2.
 Every edit re-solves (a few ms to tens of ms):
 
 1. **Candidates**: points on every face on a grid (*Sample step*), plus the centreline.
+   On a large hull the step widens, and past 6,000 candidates they're thinned evenly, so a capital ship solves in
+   seconds (a titan at 40 cm would have millions).
 2. **Facing**: a candidate's face must be within *Max tilt* of the arc's centre.
 3. **Coverage**: rays from the turret pivot (*Turret height* above the socket) across the arc (*Ray step*),
    weighted by cos(pitch); the share not blocked by the hull, its parts, platforms already placed, and (optionally)
@@ -134,7 +142,7 @@ Designer before exporting into it, or it keeps its own copy. Then pick weapons t
 | `app/js/geom.js` | Everything without a DOM: project model, loft, parts, model import (glTF reader, weld, flat-face merge), ray casting, solver, heatmap, socket cutting, GLB |
 | `app/js/viewer.js` | three.js viewport: mesh, edges, stations, gizmo, locators, arc fans, heat dots |
 | `app/js/app.js` | Controller: hull list, tabs, profile editor, undo, files, export |
-| `test/geom.js` | Core tests (`npm test`): triangulation, closed shells, solver rules, socket frames, GLB, model import |
+| `test/geom.js` | Core tests (`npm test`): triangulation, closed shells, solver rules, socket frames, GLB, model import, generated hulls |
 | `test/shipdesigner.js` | Ship Designer export (`npm test`): new project, update keeping weapons and hand-made sockets, no data errors |
 | `test/gltf-fixture.js` | Writes small GLB / glTF files the way Blender's exporter does, for the import tests |
 | `test/ui.js` | Drives the real app with Playwright (borrowed from the Research Designer's node_modules), exports to a temp folder |

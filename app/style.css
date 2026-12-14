@@ -184,6 +184,11 @@ code{background:#262626;border-radius:3px;padding:0 4px;font-size:12px}
 .vcell img{display:block;width:100%;border-radius:4px}
 .vcell .row{justify-content:space-between;margin-top:4px}
 #modal:has(.vgrid){max-width:760px}
+.genrow{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:6px 0}
+.genrow label{display:flex;gap:6px;align-items:center}
+.vcell .row{flex-wrap:nowrap;gap:6px}
+.vcell .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vcell .nowrap{white-space:nowrap;flex:none}
 .prof .refseg{stroke:#9fc6ff;stroke-opacity:.55;stroke-width:1.4}
 #vtools .layers button{padding:1px 6px;font-size:11px;margin-left:2px}
 #vtools .layers button.locked{border-color:#a07d2a}

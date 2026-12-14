@@ -490,5 +490,34 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   ok(other.meshes.length === 1 && G.buildFaces(other).some((x) => x.src === "part"), "placing it on another hull brings the model along");
 }
 
+// --- procedural hulls
+{
+  const S = G.defaultSettings();
+  const a = G.generateHull({ seed: 5, class: "Destroyer", archetype: "dagger", settings: S }), b = G.generateHull({ seed: 5, class: "Destroyer", archetype: "dagger", settings: S });
+  const strip = (h) => JSON.stringify(h, (k, v) => (k === "id" || k === "arcId" || k === "mesh" || k === "body" ? undefined : v));
+  ok(strip(a) === strip(b), "the same seed and options give the same hull");
+  ok(strip(a) !== strip(G.generateHull({ seed: 6, class: "Destroyer", archetype: "dagger", settings: S })), "another seed gives another hull");
+  const L = a.generated.length;
+  ok(L >= G.CLASS_GEN.Destroyer.len[0] && L <= G.CLASS_GEN.Destroyer.len[1] && a.class === "Destroyer", `the length is in the class's range (${L} cm)`);
+  ok(G.generateHull({ seed: 1, length: 2000, settings: S }).generated.length === 2000, "a length asked for is kept");
+  for (const arch of Object.keys(G.ARCHETYPES)) {
+    const h = G.generateHull({ seed: 3, class: "Frigate", archetype: arch, detail: 0.7, settings: S });
+    const bd = G.build(h, S);
+    const errs = G.validate({ hulls: [h], settings: S }, new Map([[h.id, bd]])).filter((x) => x.level === "error");
+    const hullFaces = bd.faces.filter((f) => f.src === "hull");
+    const want = h.arcs.reduce((s2, x) => s2 + x.count * (x.mirror && !G.selfSymmetric(x) ? 2 : 1), 0);
+    ok(!errs.length && !G.crossings(h).length && closedShell(hullFaces.map((f) => f.pts)), `${arch}: builds, validates, no crossings, closed main hull`);
+    ok(bd.hardpoints.length === want && bd.engines.length >= 1, `${arch}: every hardpoint placed (${bd.hardpoints.length}/${want}), an engine socket`);
+    ok(bd.tris.length <= bd.budget, `${arch}: under the triangle target (${bd.tris.length}/${bd.budget})`);
+  }
+  const lo = G.generateHull({ seed: 2, class: "Cruiser", archetype: "brick", detail: 0, settings: S }), hi = G.generateHull({ seed: 2, class: "Cruiser", archetype: "brick", detail: 1, settings: S });
+  const triN = (h) => G.buildFaces(h).reduce((s2, f) => s2 + f.pts.length - 2, 0);
+  ok(triN(hi) > triN(lo) * 1.5, `more detail, more of the target (${triN(lo)} -> ${triN(hi)} triangles)`);
+  ok(G.generateHull({ seed: 2, class: "Frigate", weapons: false, settings: S }).arcs.length === 0, "weapons off: no arcs");
+  const big = G.generateHull({ seed: 4, class: "Battleship", settings: S }), t0 = Date.now(), bb = G.build(big, S), dt = Date.now() - t0;
+  ok(bb.hardpoints.length > 0 && dt < 8000, `a battleship builds and solves in reasonable time (${dt} ms, ${bb.hardpoints.length} hardpoints)`);
+  ok(G.candidates(G.buildFaces(G.generateHull({ seed: 1, class: "Titan", settings: S })), S).length <= 6000, "a titan's candidate spots are capped");
+}
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

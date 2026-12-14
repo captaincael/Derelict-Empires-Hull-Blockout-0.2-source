@@ -131,6 +131,31 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
     await page.evaluate(() => { window.HB.hullId = window.HB.P.hulls[0].id; window.HB.api.rebuild(); });
   }
 
+  // Generate: a page of hulls; keep one, open another (a cruiser), then a page of capital ships.
+  {
+    const n0 = await page.evaluate(() => window.HB.P.hulls.length);
+    await page.keyboard.press("g");
+    await page.waitForSelector(".vcell img");
+    await shot("13-generate");
+    await page.selectOption("#gClass", "Cruiser");
+    await page.waitForSelector(".vcell img");
+    await page.click('[data-gkeep="0"]');
+    await page.click('[data-gopen="1"]');
+    const gh = await page.evaluate(() => { const h = window.HB.P.hulls.find((x) => x.id === window.HB.hullId), b = window.HB.builds.get(h.id); return { n: window.HB.P.hulls.length, cls: h.class, gen: !!h.generated, hp: b.hardpoints.length, arcs: h.arcs.length, err: b.error || null }; });
+    ok(gh.n === n0 + 2 && gh.cls === "Cruiser" && gh.gen && gh.hp > 0 && !gh.err, `kept one and opened another generated cruiser (${gh.hp} hardpoints on ${gh.arcs} arcs)`);
+    await shot("14-generated-cruiser");
+    await page.keyboard.press("g");
+    await page.waitForSelector(".vcell img");
+    await page.selectOption("#gClass", "Dreadnought");
+    await page.waitForSelector(".vcell img");
+    await shot("15-generate-dreadnoughts");
+    await page.selectOption("#gArch", "split");
+    await page.waitForSelector(".vcell img");
+    await shot("16-generate-split");
+    await page.click('#modal button:has-text("Close")');
+    await page.evaluate(() => { window.HB.hullId = window.HB.P.hulls[0].id; window.HB.api.rebuild(); });
+  }
+
   // Export: the dialog's File section, into a temp folder, with the sockets JSON.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hb-export-"));
   const glbPath = path.join(dir, "Frigate.glb"), dsPath = path.join(dir, "Fleet.deships");

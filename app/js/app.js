@@ -11,12 +11,13 @@
 
   const S = {
     P: null, path: null, dirty: false, hullId: null, tab: "hull", sel: {}, heat: false, pinMode: false, placeMode: null,
-    undo: [], redo: [], builds: new Map(), viewer: null, heatPts: null, lastSaved: null,
+    undo: [], redo: [], builds: new Map(), buildKeys: new Map(), viewer: null, heatPts: null, lastSaved: null,
     target: null,                         // the body whose stations the Hull tab edits (null: the main hull)
     soft: { on: false, radius: 300 },     // soft selection when dragging a station
     refCache: new Map(),                  // reference path -> parsed OBJ
     library: [],                          // the user's pieces (plus the starter pieces)
     var: { count: 6, range: 0.25, seed: 1, parts: false, locks: {} },
+    gen: { class: "Frigate", archetype: "any", length: 0, detail: 0.5, weapons: true, count: 6, seed: 1 },
     ab: null,                             // A/B compare: { hullId, stash } while showing a snapshot
   };
   window.HB = S;
@@ -51,8 +52,15 @@
     try { return G.build(h, S.P.settings); } catch (e) { console.error(e); return { error: e.message, faces: [], tris: [], hardpoints: [], problems: [{ msg: "Build failed: " + e.message }], sockets: [], engines: [], engineBoxes: [] }; }
   }
   function rebuild(keepEditor) {
-    S.builds.clear();
-    for (const h of S.P.hulls) S.builds.set(h.id, buildHull(h));
+    // Only the hulls that changed are built again (a capital ship's solve takes a second or more).
+    const settings = JSON.stringify(S.P.settings), keep = new Map();
+    for (const h of S.P.hulls) {
+      const key = settings + JSON.stringify(h), old = S.buildKeys.get(h.id);
+      const b = old && old.key === key && S.builds.get(h.id) ? S.builds.get(h.id) : buildHull(h);
+      keep.set(h.id, { key, b });
+    }
+    S.builds.clear(); S.buildKeys.clear();
+    for (const [id, { key, b }] of keep) { S.builds.set(id, b); S.buildKeys.set(id, { key }); }
     if (!hull()) S.hullId = S.P.hulls[0] && S.P.hulls[0].id;
     if (S.target && !hull().bodies.some((b) => b.id === S.target)) S.target = null;
     renderList();
@@ -115,11 +123,12 @@
         return `<div class="item ${h.id === S.hullId ? "on" : ""}" data-hull="${h.id}"><div class="nm"><span>${esc(h.name)}</span>${probs ? `<span class="badge w">${probs}</span>` : ""}</div>
           <div class="sub">${esc(h.class || "")} · ${G.baseOf(h) ? "model" : h.stations.length + " st"} · ${h.bodies.length ? h.bodies.length + " bodies · " : ""}${h.parts.length} parts · ${n} hp</div></div>`;
       }).join("")}</div>
-      <div class="lfoot"><button data-l="new">+ New</button><button data-l="model" title="A new hull built on a model from Blender (GLB or glTF)">+ From model…</button><button data-l="dup" title="Ctrl+D">Duplicate</button><button class="danger" data-l="del">Delete</button></div>`;
+      <div class="lfoot"><button data-l="new">+ New</button><button data-l="gen" title="New hulls made from a seed: class, archetype, length, detail (G)">+ Generate…</button><button data-l="model" title="A new hull built on a model from Blender (GLB or glTF)">+ From model…</button><button data-l="dup" title="Ctrl+D">Duplicate</button><button class="danger" data-l="del">Delete</button></div>`;
     el.querySelectorAll("[data-hull]").forEach((d) => d.onclick = () => { S.hullId = d.dataset.hull; S.sel = {}; S.target = null; S.ab = null; renderList(); renderEditor(); renderStatus(); ensureRef(); drawView(); if (S.heat) computeHeat(); setTimeout(() => S.viewer && S.viewer.view("persp"), 0); });
     el.querySelector('[data-l="new"]').onclick = () => edit(() => { const h = G.newHull(G.uniqueName(S.P, "Hull")); S.P.hulls.push(h); S.hullId = h.id; S.sel = {}; S.target = null; });
     el.querySelector('[data-l="dup"]').onclick = duplicateHull;
     el.querySelector('[data-l="model"]').onclick = () => importDialog("newHull");
+    el.querySelector('[data-l="gen"]').onclick = generateDialog;
     el.querySelector('[data-l="del"]').onclick = () => {
       if (S.P.hulls.length < 2) return toast("A project keeps at least one hull.", true);
       const h = hull();
@@ -405,6 +414,52 @@
     document.querySelectorAll("[data-keep]").forEach((b) => b.onclick = () => { const i = +b.dataset.keep, v = vs[i]; edit(() => { const c = G.duplicateHull(S.P, Object.assign(G.clone(h), { style: v.style, parts: S.var.parts ? v.parts : h.parts })); c.name = G.uniqueName(S.P, `${h.name}_V${S.var.seed}-${i + 1}`); S.P.hulls.push(c); }, { keepEditor: true }); toast(`Kept variation #${i + 1} as a new hull.`); });
     $("#vPrev").onclick = () => { S.var.seed = Math.max(1, S.var.seed - 1); variationsDialog(); };
     $("#vNext").onclick = () => { S.var.seed += 1; variationsDialog(); };
+  }
+
+  // --- Generate: whole hulls from a seed (class, archetype, length, detail), shown as a page of thumbnails to keep
+  function generateDialog() {
+    const g = S.gen;
+    const opts = (seed) => ({ seed, class: g.class, archetype: g.archetype, length: g.length > 0 ? Math.round(g.length * 100) : 0, detail: g.detail, weapons: g.weapons, settings: S.P.settings });
+    const seeds = Array.from({ length: g.count }, (_, i) => g.seed + i);
+    const hulls = seeds.map((sd) => G.generateHull(opts(sd)));
+    // thumbnails without the solve (only the hull is drawn; a capital ship's solve takes a second or more)
+    const thumbs = hulls.map((v) => { const c = G.clone(v); c.arcs = []; c.pins = []; return S.viewer ? S.viewer.thumbnail(c, buildHull(c), 220, 150) : ""; });
+    const m = (cm) => fmt(cm / 100, 1);
+    modal(`<h3>Generate hulls</h3>
+      <div class="genrow">
+        <label>Class <select id="gClass">${G.CLASSES.map((c) => `<option ${g.class === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+        <label>Archetype <select id="gArch"><option value="any">Any (suits the class)</option>${Object.entries(G.ARCHETYPES).map(([k, a]) => `<option value="${k}" ${g.archetype === k ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></label>
+        <label title="0: anywhere in the class's range (${m(G.CLASS_GEN[g.class].len[0])}–${m(G.CLASS_GEN[g.class].len[1])} m)">Length <input type="number" id="gLen" value="${g.length}" min="0" step="5" style="width:64px"> m</label>
+      </div>
+      <div class="genrow">
+        <label title="Stations, parts and greebles: how much of the class's triangle target to use">Detail <input type="range" id="gDetail" min="0" max="1" step="0.05" value="${g.detail}"> <span id="gDetailOut">${Math.round(g.detail * 100)}%</span></label>
+        <label title="Arcs for the class's usual weapons (Arcs tab)"><input type="checkbox" id="gWeap" ${g.weapons ? "checked" : ""}> weapons</label>
+        <label>Count <select id="gCount">${[6, 12].map((n) => `<option ${g.count === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label>Seed <input type="number" id="gSeed" value="${g.seed}" min="1" style="width:70px"></label>
+      </div>
+      <div class="vgrid">${hulls.map((v, i) => `<div class="vcell"><img src="${thumbs[i]}" alt=""><div class="row"><span class="muted lbl" title="${esc(G.ARCHETYPES[v.generated.archetype].label)}, ${m(v.generated.length)} m, seed ${seeds[i]}">${esc(G.ARCHETYPES[v.generated.archetype].label.split(" ")[0])} · ${m(v.generated.length)} m · #${seeds[i]}</span><span class="nowrap"><button class="mini" data-gkeep="${i}" title="Add it to the project">Keep</button> <button class="mini" data-gopen="${i}" title="Add it and edit it">Open</button></span></div></div>`).join("")}</div>
+      <div class="hint">Every hull is ordinary stations, bodies, parts, engines and arcs: edit it like any other. The same settings and seed always give the same hull. Hardpoints are placed when you keep one.</div>
+      <div class="btns"><button id="gPrev" ${g.seed > 1 ? "" : "disabled"}>◀ Seeds ${Math.max(1, g.seed - g.count)}–${Math.max(1, g.seed - g.count) + g.count - 1}</button><button id="gNext">Seeds ${g.seed + g.count}–${g.seed + 2 * g.count - 1} ▶</button><span style="flex:1"></span><button data-close>Close</button></div>`);
+    const again = () => generateDialog();
+    $("#gClass").onchange = (e) => { g.class = e.target.value; again(); };
+    $("#gArch").onchange = (e) => { g.archetype = e.target.value; again(); };
+    $("#gLen").onchange = (e) => { g.length = Math.max(0, +e.target.value || 0); again(); };
+    $("#gDetail").oninput = (e) => { $("#gDetailOut").textContent = Math.round(+e.target.value * 100) + "%"; };
+    $("#gDetail").onchange = (e) => { g.detail = +e.target.value; again(); };
+    $("#gWeap").onchange = (e) => { g.weapons = e.target.checked; again(); };
+    $("#gCount").onchange = (e) => { g.count = +e.target.value; again(); };
+    $("#gSeed").onchange = (e) => { g.seed = Math.max(1, Math.round(+e.target.value || 1)); again(); };
+    $("#gPrev").onclick = () => { g.seed = Math.max(1, g.seed - g.count); again(); };
+    $("#gNext").onclick = () => { g.seed += g.count; again(); };
+    const keep = (i, open) => {
+      const v = hulls[i];
+      edit(() => { v.name = G.uniqueName(S.P, v.name); S.P.hulls.push(v); if (open) { S.hullId = v.id; S.sel = {}; S.target = null; S.tab = "hull"; } }, { keepEditor: !open });
+      hulls[i] = G.generateHull(opts(seeds[i])); // a fresh copy, so Keep twice gives two hulls
+      if (open) { closeModal(); setTimeout(() => S.viewer && S.viewer.view("persp"), 0); }
+      toast(`${open ? "Opened" : "Kept"} ${v.name}.`);
+    };
+    document.querySelectorAll("[data-gkeep]").forEach((b) => b.onclick = () => keep(+b.dataset.gkeep, false));
+    document.querySelectorAll("[data-gopen]").forEach((b) => b.onclick = () => keep(+b.dataset.gopen, true));
   }
 
   // --- Bodies: pods, booms, prongs, nacelles (their own lofts)
@@ -1123,11 +1178,12 @@
       <li><b>Library</b>: pieces to drop onto the hull: they snap to the surface and face out of it.</li>
       <li><b>Reference</b>: an OBJ to trace over (a converted EVE hull, say); fit one station or the whole hull to it.</li>
       <li><b>Models</b>: GLB or glTF from Blender. <i>+ Model…</i> (Parts) imports parts; <i>Use a model…</i> (Hull) or <i>+ From model…</i> (the hull list) makes a model the main hull. Bow along Blender's +X, metres, matches this tool's own export. <i>Reload from file</i> picks up changes made in Blender.</li></ol>
+      <p><b>Generate</b> (G, or <i>+ Generate…</i> under the hull list): whole hulls from a seed, by class, archetype (dagger, brick, needle, hammerhead, split prow, carrier, cathedral), length and detail, with the class's weapons. Keep the ones you like; they're ordinary hulls.</p>
       <h4>Weapons and engines</h4><ol><li><b>Arcs</b>: direction, spread, size class, type, count. Hardpoints follow every edit; <i>Heatmap</i> shows how much of the selected arc each spot sees. Pin a hardpoint to keep it where you want.</li>
       <li><b>Engines</b>: one or more, at the stern of the hull or of a body: EngineSocket, EngineSocket_02 ...</li>
       <li><b>Export</b> (Ctrl+E): one GLB holding everything, or straight into a Ship Designer project.</li></ol>
       <h4>Units</h4><p>The game's: cm, X forward, Y right (starboard), Z up; rotators in degrees. The GLB is glTF's metres, Y up.</p>
-      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl+D</kbd> duplicate the hull · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
+      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl+D</kbd> duplicate the hull · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
       <div class="btns"><button data-close class="primary">Close</button></div></div>`);
   }
 
@@ -1154,6 +1210,7 @@
       else if (k === "o") { S.viewer.setOrtho(!S.viewer.opts.ortho); renderTools(); }
       else if (k === "s") { S.soft.on = !S.soft.on; renderTools(); renderStatus(); }
       else if (k === "v") variationsDialog();
+      else if (k === "g") generateDialog();
       else if (k === "b") toggleAB();
     });
     $("#modalBack").addEventListener("pointerdown", (e) => { if (e.target.id === "modalBack") closeModal(); });
@@ -1178,6 +1235,6 @@
     if (window.HBViewer) boot(); else window.addEventListener("viewer-ready", boot, { once: true });
   }
   S.viewerReady = () => !!S.viewer;
-  S.api = { edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, setPlaceMode, allPieces, importDialog, reloadMesh };
+  S.api = { edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, generateDialog, setPlaceMode, allPieces, importDialog, reloadMesh };
   window.addEventListener("DOMContentLoaded", start);
 })();

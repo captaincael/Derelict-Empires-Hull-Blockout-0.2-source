@@ -540,6 +540,217 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- procedural hulls
+  // A whole hull from a seed: stations from an archetype's silhouette (with noise), bodies, parts, engines and arcs for
+  // its class, all ordinary and editable. The same options and seed always give the same hull.
+  // Each archetype: a silhouette as keys [t (0 stern .. 1 bow), width, height, keel z] (shares of the beam and height),
+  // beam and height as shares of the length, profile shape, sides, top / bottom scales, and the odds of its extras.
+  const ARCHETYPES = {
+    dagger: { label: "Dagger", keys: [[0, 0.82, 0.85, 0], [0.22, 1, 1, 0], [0.55, 0.72, 0.8, 0], [0.84, 0.32, 0.45, -0.05], [1, 0, 0, -0.1]], beam: [0.2, 0.3], height: [0.1, 0.16], shape: ["poly"], sides: [6, 8], top: [0.45, 0.75], bottom: [0.85, 1], pods: 0.35, nacelles: 0.25, dorsalFin: 0.45, sideFins: 0.4, island: 0.85 },
+    brick: { label: "Brick (industrial)", keys: [[0, 0.95, 0.95, 0], [0.1, 1, 1, 0], [0.82, 1, 1, 0], [0.94, 0.85, 0.78, 0], [1, 0.6, 0.45, 0]], beam: [0.2, 0.28], height: [0.16, 0.24], shape: ["box"], sides: [8], top: [0.9, 1], bottom: [0.95, 1], pods: 0.2, booms: 0.3, containers: 0.8, island: 0.9, twinEngines: 0.6 },
+    needle: { label: "Needle", keys: [[0, 0.7, 0.7, 0], [0.12, 1, 1, 0], [0.68, 0.82, 0.82, 0], [0.9, 0.38, 0.38, 0], [1, 0, 0, 0]], beam: [0.09, 0.13], height: [0.09, 0.13], shape: ["poly"], sides: [8, 10], top: [0.9, 1], bottom: [0.9, 1], nacelles: 0.9, ring: 0.45, sideFins: 0.3, island: 0.4 },
+    hammer: { label: "Hammerhead", keys: [[0, 0.62, 0.85, 0], [0.2, 0.56, 0.78, 0], [0.55, 0.44, 0.62, 0], [0.74, 0.5, 0.7, 0], [0.8, 1, 0.92, 0], [0.94, 0.95, 0.8, 0], [1, 0.55, 0.4, 0]], beam: [0.28, 0.4], height: [0.1, 0.15], shape: ["poly", "box"], sides: [6, 8], top: [0.6, 0.9], bottom: [0.8, 1], pods: 0.3, dorsalFin: 0.5, island: 0.7 },
+    split: { label: "Split prow", keys: [[0, 0.9, 0.9, 0], [0.28, 1, 1, 0], [0.58, 0.86, 0.85, 0], [0.7, 0.62, 0.6, 0]], beam: [0.22, 0.3], height: [0.12, 0.17], shape: ["poly", "box"], sides: [6, 8], top: [0.55, 0.85], bottom: [0.85, 1], prongs: 1, dorsalFin: 0.4, island: 0.8 },
+    carrier: { label: "Carrier (flat deck)", keys: [[0, 0.9, 1, 0], [0.14, 1, 1, 0], [0.86, 1, 1, 0], [0.97, 0.72, 0.8, 0], [1, 0.42, 0.5, 0]], beam: [0.28, 0.38], height: [0.07, 0.11], shape: ["box"], sides: [8], top: [0.95, 1], bottom: [0.7, 0.9], booms: 0.25, sideIsland: 1, twinEngines: 0.7 },
+    cathedral: { label: "Cathedral", keys: [[0, 0.8, 0.82, 0], [0.2, 1, 1, 0.02], [0.6, 0.85, 0.95, 0.04], [0.86, 0.45, 0.62, 0], [1, 0, 0.12, -0.1]], beam: [0.13, 0.19], height: [0.2, 0.28], shape: ["poly"], sides: [6, 8], top: [0.25, 0.5], bottom: [0.6, 0.9], hook: [0.2, 0.55], pods: 0.3, dorsalFin: 0.9, sideFins: 0.5, island: 0.6 },
+  };
+  // Length ranges (cm) and the weapons each class carries: turret size, dorsal / broadside (per side) / ventral counts,
+  // the spinal mount's size (null: none, or a chance).
+  const CLASS_GEN = {
+    Frigate: { len: [1100, 1600], size: "Small_Weapon", dorsal: [1, 2], broad: [1, 1], ventral: [0, 0], spinal: "Medium_Weapon", spinalOdds: 0.6 },
+    Destroyer: { len: [1600, 2400], size: "Small_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [0, 1], spinal: "Medium_Weapon", spinalOdds: 0.5 },
+    Cruiser: { len: [2500, 3600], size: "Medium_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [1, 1], spinal: "Large_Weapon", spinalOdds: 0.4 },
+    Battlecruiser: { len: [3500, 4800], size: "Large_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [0, 1], spinal: "Large_Weapon", spinalOdds: 0.6 },
+    Battleship: { len: [4500, 6500], size: "Large_Weapon", dorsal: [3, 4], broad: [2, 2], ventral: [1, 2], spinal: "Huge_Weapon", spinalOdds: 0.4 },
+    Industrial: { len: [2000, 3200], size: "Small_Weapon", dorsal: [1, 1], broad: [0, 1], ventral: [0, 0], spinal: null, spinalOdds: 0 },
+    Carrier: { len: [6000, 8500], size: "Medium_Weapon", dorsal: [1, 2], broad: [2, 3], ventral: [0, 1], spinal: null, spinalOdds: 0 },
+    Dreadnought: { len: [7000, 10000], size: "Huge_Weapon", dorsal: [3, 4], broad: [2, 3], ventral: [1, 2], spinal: "Huge_Weapon", spinalOdds: 0.7 },
+    Titan: { len: [12000, 18000], size: "Huge_Weapon", dorsal: [4, 6], broad: [3, 4], ventral: [2, 3], spinal: "Huge_Weapon", spinalOdds: 0.9 },
+    Other: { len: [2000, 3000], size: "Medium_Weapon", dorsal: [1, 2], broad: [1, 1], ventral: [0, 1], spinal: null, spinalOdds: 0.3 },
+  };
+  // Which archetypes suit a class (when "any" is asked for).
+  const CLASS_ARCH = { Industrial: ["brick", "brick", "carrier", "dagger"], Carrier: ["carrier", "carrier", "brick", "hammer"], Titan: ["cathedral", "dagger", "hammer", "split", "brick"] };
+  // opts: { seed, class, archetype ("any" or a key of ARCHETYPES), length (cm; 0: the class's range), detail (0..1:
+  // stations, parts, greebles), weapons (arcs, default on), settings (for the triangle target) }
+  function generateHull(opts = {}) {
+    const seed = Math.max(1, Math.round(num(opts.seed, 1)));
+    const cls = CLASSES.includes(opts.class) ? opts.class : "Frigate", CG = CLASS_GEN[cls];
+    // the class is in the seed too, so seed 1 is a different design for a frigate and a dreadnought
+    const R = rng(seed * 7919 + CLASSES.indexOf(cls) * 104729 + 13), rr = (a, b) => a + (b - a) * R(), ri = (a, b) => Math.floor(rr(a, b + 1 - 1e-9)), chance = (p) => R() < num(p);
+    const pick = (arr) => arr[Math.min(arr.length - 1, Math.floor(R() * arr.length))];
+    const archKey = ARCHETYPES[opts.archetype] ? opts.archetype : pick(CLASS_ARCH[cls] || Object.keys(ARCHETYPES));
+    const A = ARCHETYPES[archKey];
+    const detail = clamp(num(opts.detail, 0.5), 0, 1);
+    const L = num(opts.length) > 0 ? num(opts.length) : Math.round(rr(CG.len[0], CG.len[1]) / 10) * 10;
+    const B = L * rr(A.beam[0], A.beam[1]), H = L * rr(A.height[0], A.height[1]);
+    const k = L / 1320; // part and body sizes are made for a frigate of 13.2 m
+    const T = (v) => Math.round(v);
+    const h = newHull(`${A.label.split(" ")[0]} ${seed}`);
+    h.class = cls; h.sides = pick(A.sides); h.stations = []; h.engines = []; h.arcs = [];
+    h.generated = { seed, class: cls, archetype: archKey, length: L, detail };
+    // --- stations: the silhouette's keys (interior ones jittered), plus midpoints with a little bulge when detailed
+    const shape = pick(A.shape), top = rr(A.top[0], A.top[1]), bottom = rr(A.bottom[0], A.bottom[1]);
+    const keys = A.keys.map(([t, w, ht, z], i) => {
+      const inner = i > 0 && i < A.keys.length - 1;
+      return [clamp(t + (inner ? rr(-0.03, 0.03) : 0), 0, 1), w * (w > 0 ? rr(0.9, 1.1) : 1), ht * (ht > 0 ? rr(0.9, 1.1) : 1), z + (inner ? rr(-0.03, 0.03) : 0)];
+    });
+    const pts = keys.slice();
+    if (detail > 0.35) for (let i = 0; i + 1 < keys.length; i++) {
+      if (R() > detail) continue;
+      const a = keys[i], b = keys[i + 1], u = rr(0.4, 0.6), bulge = rr(0.97, 1.08);
+      if (b[0] - a[0] < 0.12) continue;
+      pts.push([a[0] + (b[0] - a[0]) * u, (a[1] + (b[1] - a[1]) * u) * bulge, (a[2] + (b[2] - a[2]) * u) * bulge, a[3] + (b[3] - a[3]) * u]);
+    }
+    pts.sort((p, q) => q[0] - p[0]); // bow first
+    const tMax = pts[0][0]; // under 1 when the main hull stops short (a split prow's prongs go on)
+    const xOf = (t) => T(-L / 2 + L * t);
+    for (const [t, w, ht, z] of pts) {
+      const st = newStation(xOf(t), T(B * w), T(H * ht), T(H * z), shape);
+      st.top = tidy(top, 2); st.bottom = tidy(bottom, 2);
+      h.stations.push(st);
+    }
+    // stations must run strictly aft
+    for (let i = 1; i < h.stations.length; i++) if (h.stations[i].x >= h.stations[i - 1].x) h.stations[i].x = h.stations[i - 1].x - 10;
+    if (A.hook) h.style.hook = tidy(rr(A.hook[0], A.hook[1]), 2);
+    if (h.style.hook) h.followSpine = true;
+    const at = (t, sf) => surfaceAt(h, xOf(t), sf);
+    const sternSt = h.stations[h.stations.length - 1];
+    const scaleBody = (b, s) => { for (const q of b.stations) { q.x = T(q.x * s); q.w = T(q.w * s); q.h = T(q.h * s); q.z = T(q.z * s); } return b; };
+    // --- bodies
+    let nacelles = null;
+    if (A.prongs) {
+      const t0 = Math.min(0.62, tMax - 0.12), side = at(t0, "side");
+      const len = L * (1 - t0) * rr(0.95, 1.1), w = B * rr(0.22, 0.32), ht = H * rr(0.55, 0.8);
+      const b = newBody("prong", { X: T(xOf(t0)), Y: T(side[1] * rr(0.45, 0.6)), Z: T(side[2]) });
+      b.stations = [newStation(T(len), 0, 0), newStation(T(len * 0.55), T(w * 0.8), T(ht * 0.8)), newStation(0, T(w), T(ht))];
+      b.name = "Prong"; b.sides = h.sides; h.bodies.push(b);
+    }
+    if (chance(A.pods)) {
+      const t = rr(0.3, 0.5), side = at(t, "side");
+      const b = scaleBody(newBody("pod", { X: T(xOf(t)), Y: T(side[1] + 40 * k), Z: T(side[2] - H * rr(0, 0.15)) }), k * rr(0.8, 1.3));
+      b.name = "Side pod"; h.bodies.push(b);
+    }
+    if (chance(A.booms)) {
+      const t = rr(0.1, 0.25), side = at(t, "side");
+      const b = scaleBody(newBody("boom", { X: T(xOf(t)), Y: T(side[1] + B * 0.4), Z: T(side[2]) }), k * rr(0.9, 1.3));
+      b.name = "Boom"; h.bodies.push(b);
+      h.parts.push(Object.assign(newPart("strut"), { name: "Boom strut", from: { X: T(xOf(t)), Y: T(side[1] * 0.7), Z: T(side[2]) }, to: { X: T(xOf(t)), Y: T(side[1] + B * 0.4), Z: T(side[2]) }, size: { X: T(30 * k), Y: T(30 * k), Z: T(30 * k) }, mirror: true, layer: "Structure" }));
+    }
+    if (chance(A.nacelles)) {
+      const t = rr(0.02, 0.12), side = at(t + 0.08, "side");
+      const y = side[1] + B * rr(0.25, 0.5), z = side[2] + H * rr(-0.3, 0.3);
+      const b = scaleBody(newBody("nacelle", { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }), k * rr(0.8, 1.2));
+      b.name = "Nacelle"; h.bodies.push(b); nacelles = b;
+      h.parts.push(Object.assign(newPart("strut"), { name: "Nacelle pylon", from: { X: T(xOf(t) + 200 * k), Y: T(side[1] * 0.6), Z: T(side[2]) }, to: { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }, size: { X: T(28 * k), Y: T(60 * k), Z: T(28 * k) }, mirror: true, layer: "Structure" }));
+    }
+    // --- parts
+    const P = (kind, o) => { const p = Object.assign(newPart(kind), o); p.name = uniqueIn(h.parts.map((x) => x.name), p.name); h.parts.push(p); return p; };
+    if (chance(A.island)) {
+      const t = rr(0.18, 0.4), tp = at(t, "top");
+      const sx = L * rr(0.08, 0.14), sy = B * rr(0.25, 0.45), sz = H * rr(0.25, 0.45);
+      P("block", { name: "Superstructure", pos: { X: T(tp[0]), Y: 0, Z: T(tp[2] + sz / 2 - H * 0.05) }, size: { X: T(sx), Y: T(sy), Z: T(sz) }, taperX: tidy(rr(0.6, 0.85), 2), taperY: tidy(rr(0.6, 0.9), 2), sweep: T(-sx * rr(0, 0.25)) });
+      if (chance(detail)) P("block", { name: "Bridge", pos: { X: T(tp[0] - sx * 0.1), Y: 0, Z: T(tp[2] + sz * 1.2 - H * 0.05) }, size: { X: T(sx * 0.55), Y: T(sy * 0.7), Z: T(sz * 0.45) }, taperX: 0.8, taperY: 0.85, layer: "Detail" });
+    }
+    if (chance(A.sideIsland)) {
+      const t = rr(0.25, 0.45), sd = at(t, "side"), tp = at(t, "top");
+      const sx = L * rr(0.08, 0.12), sz = H * rr(0.6, 1.1);
+      P("block", { name: "Island", pos: { X: T(tp[0]), Y: T(sd[1] * 0.75), Z: T(tp[2] + sz / 2 - H * 0.05) }, size: { X: T(sx), Y: T(B * 0.12), Z: T(sz) }, taperX: 0.7, taperY: 0.8, layer: "Structure" });
+    }
+    if (chance(A.dorsalFin)) {
+      const t = rr(0.04, 0.16), tp = at(t, "top");
+      P("fin", { name: "Dorsal fin", pos: { X: T(tp[0]), Y: 0, Z: T(tp[2] + H * 0.3) }, size: { X: T(L * rr(0.1, 0.16)), Y: T(16 * k), Z: T(H * rr(0.5, 0.8)) }, sweep: T(-L * rr(0.03, 0.07)) });
+    }
+    if (chance(A.sideFins)) {
+      const t = rr(0.04, 0.2), sd = at(t, "side");
+      P("curvedFin", { name: "Side fin", pos: { X: T(sd[0]), Y: T(sd[1] + H * 0.3), Z: T(sd[2]) }, rot: { Pitch: 0, Yaw: 0, Roll: T(rr(60, 100)) }, size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(H * rr(0.5, 0.8)) }, mirror: true });
+    }
+    if (chance(A.ring)) {
+      const t = rr(0.3, 0.6), sd = at(t, "side");
+      P("ring", { name: "Ring", pos: { X: T(sd[0]), Y: 0, Z: T(sd[2]) }, size: { X: T(40 * k), Y: T(sd[1] * 2 * rr(1.3, 1.7)), Z: T(30 * k) }, arc: chance(0.5) ? 360 : 200, segments: 12, layer: "Structure" });
+    }
+    if (chance(A.containers)) {
+      const n = ri(3, 3 + Math.round(detail * 4)), t0 = rr(0.25, 0.4), t1 = Math.min(0.8, t0 + rr(0.25, 0.4)), sd = at((t0 + t1) / 2, "side");
+      const c = P("box", { name: "Cargo", pos: { X: T(xOf(t1)), Y: T(sd[1]), Z: T(sd[2]) }, size: { X: T(L * (t1 - t0) / n * 0.8), Y: T(70 * k), Z: T(H * 0.4) }, mirror: true, layer: "Detail" });
+      c.array = { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "side", scaleStep: 0, rotStep: 0 };
+    }
+    // greebles: plates along the top, radiators, a ventral keel; more with detail
+    if (detail > 0.2) {
+      const t0 = rr(0.45, 0.6), t1 = Math.min(tMax - 0.1, t0 + rr(0.15, 0.3));
+      const n = Math.max(2, Math.round(2 + detail * 4));
+      const p = P("plate", { name: "Armour plates", pos: { X: T(xOf(t1)), Y: 0, Z: T(at(t1, "top")[2]) }, size: { X: T(L * (t1 - t0) / n * 0.85), Y: T(B * 0.3), Z: T(8 * k) }, layer: "Greebles" });
+      if (t1 > t0 + 0.05) p.array = { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "top", scaleStep: 0, rotStep: 0 }; else h.parts.pop();
+    }
+    if (detail > 0.55 && chance(0.6)) {
+      const t = rr(0.12, 0.3), sd = at(t, "side");
+      P("plate", { name: "Radiators", pos: { X: T(sd[0]), Y: T(sd[1] + 30 * k), Z: T(sd[2]) }, rot: { Pitch: 0, Yaw: 0, Roll: 90 }, size: { X: T(18 * k), Y: T(90 * k), Z: T(4 * k) }, taperX: 1, taperY: 1, mirror: true, layer: "Greebles", array: { kind: "line", count: ri(4, 7), step: { X: T(-36 * k), Y: 0, Z: 0 } } });
+    }
+    if (detail > 0.4 && chance(0.35)) {
+      const t = rr(0.25, 0.5), bt = at(t, "bottom");
+      P("fin", { name: "Keel", pos: { X: T(bt[0]), Y: 0, Z: T(bt[2] - H * 0.15) }, rot: { Pitch: 0, Yaw: 0, Roll: 180 }, size: { X: T(L * rr(0.15, 0.25)), Y: T(20 * k), Z: T(H * rr(0.25, 0.4)) }, taperX: 0.6, sweep: T(L * 0.02), layer: "Detail" });
+    }
+    // --- engines: at the stern (two side by side on wide sterns), and on the nacelles
+    const twin = chance(A.twinEngines);
+    if (twin) h.engines.push(newEngine({ name: "Main", Y: T(sternSt.w * 0.25), Z: sternSt.z, width: T(sternSt.w * 0.38), height: T(sternSt.h * 0.6), length: T(150 * k), mirror: true }));
+    else h.engines.push(newEngine({ name: "Main", Y: 0, Z: sternSt.z, width: T(sternSt.w * 0.7), height: T(sternSt.h * 0.7), length: T(150 * k) }));
+    if (nacelles) h.engines.push(newEngine({ name: "Nacelle", body: nacelles.id, Y: 0, Z: 0, width: T(nacelles.stations[nacelles.stations.length - 1].w * 0.8), height: T(nacelles.stations[nacelles.stations.length - 1].h * 0.8), length: T(80 * k), mirror: true }));
+    // --- weapons: the class's loadout
+    if (opts.weapons !== false) {
+      const type = pick(["Ballistic_Hardpoint", "Energy_Hardpoint", "Missile_Hardpoint", "Ballistic_Hardpoint", "Energy_Hardpoint"]);
+      const dn = ri(CG.dorsal[0], CG.dorsal[1]), bn = ri(CG.broad[0], CG.broad[1]), vn = ri(CG.ventral[0], CG.ventral[1]);
+      if (CG.spinal && chance(CG.spinalOdds)) h.arcs.push(newArc("Spinal", "Forward", { h: 15, v: 15, size: CG.spinal, type: chance(0.5) ? "Energy_Hardpoint" : type, count: 1, priority: 2 }));
+      if (dn) h.arcs.push(newArc("DorsalTurret", "Dorsal", { count: dn, size: CG.size, type, priority: 1 }));
+      if (bn) h.arcs.push(newArc("BroadsidePort", "Port", { h: 150, v: 70, count: bn, size: SIZES[Math.max(0, SIZES.indexOf(CG.size) - 1)], type: chance(0.3) ? "Missile_Hardpoint" : type }));
+      if (vn) h.arcs.push(newArc("VentralTurret", "Ventral", { count: vn, size: CG.size, type }));
+    }
+    // --- the triangle target: fill toward a share of it with greebles (more detail, more of the target), then trim
+    // (greebles go first, then detail parts, then sides) if over
+    const S = opts.settings || defaultSettings(), budget = triBudget(h, S);
+    const triOf = (faces) => faces.reduce((s, f) => s + f.pts.length - 2, 0);
+    const tris = () => triOf(buildFaces(h));
+    const target = budget * (0.15 + 0.65 * detail), tLo = 0.08, tHi = Math.max(tLo + 0.1, tMax - 0.08);
+    const greebles = [
+      () => { // plates along the top
+        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.25)), n = ri(2, 6), sd = at((t0 + t1) / 2, "side");
+        return P("plate", { name: "Plating", pos: { X: xOf(t1), Y: 0, Z: T(at(t1, "top")[2]) }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(sd[1] * top * rr(0.6, 1.4)), Z: T(rr(6, 12) * k) }, layer: "Greebles", array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "top", scaleStep: 0, rotStep: 0 } });
+      },
+      () => { // plates along the side
+        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.25)), n = ri(2, 5);
+        return P("plate", { name: "Side plating", pos: { X: xOf(t1), Y: 0, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 90 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(H * rr(0.2, 0.45)), Z: T(rr(6, 12) * k) }, mirror: true, layer: "Greebles", array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "side", scaleStep: 0, rotStep: 0 } });
+      },
+      () => { // a housing on top, off the centreline
+        const t = rr(tLo, tHi), tp = at(t, "top"), sd = at(t, "side"), sz = H * rr(0.08, 0.2);
+        return P("box", { name: "Housing", pos: { X: T(tp[0]), Y: T(sd[1] * top * rr(0.15, 0.5)), Z: T(tp[2] + sz / 2 - sz * 0.25) }, size: { X: T(L * rr(0.03, 0.07)), Y: T(B * rr(0.06, 0.14)), Z: T(sz) }, taperX: tidy(rr(0.7, 1), 2), taperY: tidy(rr(0.7, 1), 2), mirror: true, layer: "Greebles" });
+      },
+      () => { // a radiator bank on the side
+        const t = rr(tLo, tHi), sd = at(t, "side");
+        return P("plate", { name: "Radiators", pos: { X: T(sd[0]), Y: T(sd[1] + 20 * k), Z: T(sd[2]) }, rot: { Pitch: 0, Yaw: 0, Roll: 90 }, size: { X: T(18 * k), Y: T(H * rr(0.3, 0.6)), Z: T(4 * k) }, taperX: 1, taperY: 1, mirror: true, layer: "Greebles", array: { kind: "line", count: ri(3, 7), step: { X: T(-36 * k), Y: 0, Z: 0 } } });
+      },
+      () => { // an antenna mast
+        const t = rr(tLo, tHi), tp = at(t, "top"), hgt = H * rr(0.3, 0.7);
+        return P("cylinder", { name: "Antenna", pos: { X: T(tp[0]), Y: 0, Z: T(tp[2] + hgt / 2) }, rot: { Pitch: 90, Yaw: 0, Roll: 0 }, size: { X: T(hgt), Y: T(10 * k), Z: T(10 * k) }, radius2: 0.4, segments: 4, layer: "Greebles" });
+      },
+      () => { // tanks along the side
+        const t = rr(tLo, tHi), sd = at(t, "side"), d = H * rr(0.15, 0.3);
+        return P("cylinder", { name: "Tank", pos: { X: T(sd[0]), Y: T(sd[1] + d * 0.3), Z: T(sd[2] - H * rr(0, 0.2)) }, size: { X: T(L * rr(0.06, 0.12)), Y: T(d), Z: T(d) }, radius2: 1, segments: 6, mirror: true, layer: "Greebles" });
+      },
+      () => { // plating underneath
+        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.2)), n = ri(2, 4), sd = at((t0 + t1) / 2, "side");
+        return P("plate", { name: "Belly plating", pos: { X: xOf(t1), Y: 0, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 180 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(sd[1] * bottom * rr(0.5, 1.2)), Z: T(rr(6, 12) * k) }, layer: "Greebles", array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "bottom", scaleStep: 0, rotStep: 0 } });
+      },
+    ];
+    let count = tris();
+    for (let tries = 0, misses = 0; tries < 200 && misses < 4 && count < target; tries++) {
+      const p = greebles[Math.floor(R() * greebles.length)](), add = triOf(partFaces(p, h));
+      if (count + add > target) { h.parts.pop(); misses++; } else count += add;
+    }
+    for (const layer of ["Greebles", "Detail"]) {
+      while (tris() > budget && h.parts.some((p) => p.layer === layer)) { const i = h.parts.map((p) => p.layer).lastIndexOf(layer); h.parts.splice(i, 1); }
+    }
+    while (tris() > budget && h.sides > 6) h.sides -= 2;
+    return h;
+  }
+  const uniqueIn = (names, base) => { const t = new Set(names); let n = base, i = 2; while (t.has(n)) n = base + " " + i++; return n; };
+
   // ---------------------------------------------------------------- profile tools
   // The stations strictly between two stations (list order) get profiles blended from the first to the second.
   function morphProfiles(owner, aId, bId, sides) {
@@ -1349,16 +1560,40 @@
   function triBudget(hull, S) { const t = (S && S.triBudget) || TRI_BUDGET; return num(t[hull.class], num(t.Other, 3000)); }
 
   // ---------------------------------------------------------------- ray casting
-  // Triangles in groups with bounding boxes, so a ray skips a whole part it misses.
+  // Every face's triangles in one group with a bounding volume hierarchy, so a ray only tests the few triangles near
+  // it (a greebled hull has thousands of parts).
   function makeScene(faces) {
-    const groups = new Map();
-    for (const f of faces) {
-      const g = f.src === "hull" ? "hull" : f.key.replace(/:\d+m?$/, "") + (f.mirrored ? "m" : "");
-      if (!groups.has(g)) groups.set(g, []);
-      const tris = groups.get(g);
-      for (const t of triangulate(f.poly)) tris.push([f.pts[t[0]], f.pts[t[1]], f.pts[t[2]]]);
-    }
-    return [...groups.values()].map(toGroup);
+    const tris = [];
+    for (const f of faces) for (const t of triangulate(f.poly)) tris.push([f.pts[t[0]], f.pts[t[1]], f.pts[t[2]]]);
+    const g = toGroup(tris);
+    g.bvh = buildBVH(g.flat, g.n);
+    return [g];
+  }
+  // Nodes over the triangles of a flat array: box (min, max), and either two children or a run of triangles (ix).
+  function buildBVH(flat, n) {
+    const ix = new Uint32Array(n), cen = new Float64Array(n * 3);
+    for (let i = 0; i < n; i++) { ix[i] = i; for (let a = 0; a < 3; a++) cen[i * 3 + a] = (flat[i * 9 + a] + flat[i * 9 + 3 + a] + flat[i * 9 + 6 + a]) / 3; }
+    // per node: box[6] (min xyz, max xyz); a < 0: a leaf of triangles ix[-a - 1 .. b); else children a and b
+    const cap = Math.max(1, 2 * n); // a binary tree over n leaves-worth has under 2n nodes
+    const box = new Float64Array(cap * 6), A = new Int32Array(cap), Bk = new Int32Array(cap);
+    let count = 0;
+    const make = (lo, hi) => {
+      const id = count++;
+      const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      for (let k = lo; k < hi; k++) { const b = ix[k] * 9; for (let v = 0; v < 9; v += 3) for (let a = 0; a < 3; a++) { const x = flat[b + v + a]; if (x < mn[a]) mn[a] = x; if (x > mx[a]) mx[a] = x; } }
+      box.set([mn[0], mn[1], mn[2], mx[0], mx[1], mx[2]], id * 6);
+      if (hi - lo <= 4) { A[id] = -lo - 1; Bk[id] = hi; return id; }
+      let ax = 0; const ext = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+      if (ext[1] > ext[ax]) ax = 1; if (ext[2] > ext[ax]) ax = 2;
+      const part = Array.from(ix.subarray(lo, hi)).sort((p, q) => cen[p * 3 + ax] - cen[q * 3 + ax]);
+      ix.set(part, lo);
+      const mid = (lo + hi) >> 1;
+      const l = make(lo, mid), r = make(mid, hi);
+      A[id] = l; Bk[id] = r;
+      return id;
+    };
+    if (n) make(0, n);
+    return { ix, box, A, B: Bk };
   }
   function toGroup(tris) {
     const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
@@ -1380,9 +1615,47 @@
   // Nearest hit distance along d (unit) from o, or Infinity. eps skips hits right at the start.
   function rayHit(groups, o, d, tmax = Infinity, eps = 0.05) {
     let best = tmax, hit = false;
+    const test = (f, i) => {
+      const b = i * 9;
+      const e1x = f[b + 3] - f[b], e1y = f[b + 4] - f[b + 1], e1z = f[b + 5] - f[b + 2];
+      const e2x = f[b + 6] - f[b], e2y = f[b + 7] - f[b + 1], e2z = f[b + 8] - f[b + 2];
+      const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-12) return;
+      const inv = 1 / det;
+      const tx = o[0] - f[b], ty = o[1] - f[b + 1], tz = o[2] - f[b + 2];
+      const u = (tx * px + ty * py + tz * pz) * inv;
+      if (u < 0 || u > 1) return;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+      const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+      if (v < 0 || u + v > 1) return;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      if (t > eps && t < best) { best = t; hit = true; }
+    };
     for (const g of groups) {
       if (!rayBox(o, d, g.mn, g.mx, best)) continue;
       const f = g.flat;
+      if (g.bvh) {
+        const { box, A, B, ix } = g.bvh, ox = o[0], oy = o[1], oz = o[2];
+        const ix0 = 1 / d[0], iy0 = 1 / d[1], iz0 = 1 / d[2];
+        const stack = [0];
+        while (stack.length) {
+          const id = stack.pop(), q = id * 6;
+          // slab test against the node's box (an axis the ray runs along: 1/0 is +-Infinity, and the products sort it)
+          let t0 = 1e-6, t1 = best, ta, tb, t;
+          ta = (box[q] - ox) * ix0; tb = (box[q + 3] - ox) * ix0; if (ta > tb) { t = ta; ta = tb; tb = t; }
+          if (ta === ta) t0 = Math.max(t0, ta); if (tb === tb) t1 = Math.min(t1, tb);
+          ta = (box[q + 1] - oy) * iy0; tb = (box[q + 4] - oy) * iy0; if (ta > tb) { t = ta; ta = tb; tb = t; }
+          if (ta === ta) t0 = Math.max(t0, ta); if (tb === tb) t1 = Math.min(t1, tb);
+          ta = (box[q + 2] - oz) * iz0; tb = (box[q + 5] - oz) * iz0; if (ta > tb) { t = ta; ta = tb; tb = t; }
+          if (ta === ta) t0 = Math.max(t0, ta); if (tb === tb) t1 = Math.min(t1, tb);
+          if (t0 > t1 + 1e-6) continue;
+          const a = A[id];
+          if (a < 0) { for (let k = -a - 1; k < B[id]; k++) test(f, ix[k]); }
+          else stack.push(a, B[id]);
+        }
+        continue;
+      }
       for (let i = 0; i < g.n; i++) {
         const b = i * 9;
         const e1x = f[b + 3] - f[b], e1y = f[b + 4] - f[b + 1], e1z = f[b + 5] - f[b + 2];
@@ -1441,16 +1714,21 @@
   // ---------------------------------------------------------------- candidates
   // Points on the faces, a sampleStep grid in each face's frame plus its centre, and centreline points on faces that
   // span it. Each knows whether a flush socket of a given side fits there.
+  // On a large hull the step widens so there are about MAX_CANDIDATES at most (a frigate keeps the set step; a titan at
+  // 40 cm would have millions, and its sockets are metres wide anyway).
+  const MAX_CANDIDATES = 6000;
   function candidates(faces, S) {
-    const step = Math.max(5, num(S.sampleStep, 40));
+    const area = faces.reduce((a, f) => a + (f.area || 0), 0);
+    const step = Math.max(5, num(S.sampleStep, 40), Math.sqrt(area / MAX_CANDIDATES));
     const out = [];
     for (const f of faces) {
       if (f.area < 1) continue;
       const xs = f.poly.map((p) => p[0]), ys = f.poly.map((p) => p[1]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const nx = Math.min(40, Math.max(1, Math.floor((x1 - x0) / step))), ny = Math.min(40, Math.max(1, Math.floor((y1 - y0) / step)));
+      // a face under a step across (a greeble's) has its centre only
+      const nx = Math.min(40, Math.floor((x1 - x0) / step)), ny = Math.min(40, Math.floor((y1 - y0) / step));
       const pts = [[0, 0]];
-      for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) pts.push([x0 + ((x1 - x0) * (i + 0.5)) / (nx + 1), y0 + ((y1 - y0) * (j + 0.5)) / (ny + 1)]);
+      if (nx + ny > 0) for (let i = 0; i <= Math.max(1, nx); i++) for (let j = 0; j <= Math.max(1, ny); j++) pts.push([x0 + ((x1 - x0) * (i + 0.5)) / (Math.max(1, nx) + 1), y0 + ((y1 - y0) * (j + 0.5)) / (Math.max(1, ny) + 1)]);
       // Centreline: where the face crosses y = 0, along u.
       const fr = f.frame;
       if (Math.abs(fr.v[1]) > 1e-3 && f.pts.some((p) => p[1] > 1) && f.pts.some((p) => p[1] < -1)) {
@@ -1467,6 +1745,8 @@
         out.push({ face: f.index, p, q, n: f.n });
       }
     }
+    // many small faces (a greebled capital ship) still give too many: keep every k-th, evenly
+    if (out.length > MAX_CANDIDATES) { const k = out.length / MAX_CANDIDATES; return Array.from({ length: MAX_CANDIDATES }, (_, i) => out[Math.floor(i * k)]); }
     return out;
   }
   // Does a flush socket (side s plus rim) fit on face f at 2D point q?
@@ -1935,7 +2215,7 @@
     defaultSettings, newProject, newHull, newStation, newPart, newArc, newId, load, save, duplicateHull, uniqueName, sideOf,
     halfProfile, portHalf, ring, profileCoords, loftFaces, loftStations, partFaces, partLocal, bodyFaces, buildFaces, engineBox, engineBoxes, engineSocket, engineSockets, makeScene, rayHit, inside,
     CLASSES, TRI_BUDGET, LAYERS, PART_KINDS, STYLE_NEUTRAL, STYLE_RANGE, newBody, newEngine, upgradeHull, styleOf, effectiveStations, styleScalePoint, keelShift,
-    spinePitches, bakeStyle, variations, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
+    spinePitches, bakeStyle, variations, generateHull, ARCHETYPES, CLASS_GEN, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
     parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece,
     readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, placePiece, pieceFrom, starterPieces, triBudget,
     matMul, matT, matCols, rotatorOf, matApply,
