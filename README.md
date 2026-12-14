@@ -51,6 +51,17 @@ points the Hyperborea editor at (it opens `.dehull` files).
 - **Reference**: an OBJ to trace over (e.g. a converted EVE hull from `Pictures\Eveonline_model_ref`), shown as a
   ghost; EVE or game axes, scale, offset, yaw, flip. *Match this hull's length* lines it up; *Fit the main hull*
   replaces the stations with N cut from it (with profiles). Its cut shows in the profile box. Never exported.
+- **Models** (GLB or glTF, e.g. from Blender): *+ Model…* in Parts imports a file's objects as **mesh parts** (one
+  each, grouped, or merged into one), each where it was in Blender; they move, rotate, stretch (Size), mirror, array,
+  layer and go to the Library like any part. *Use a model…* in the Hull tab (or *+ From model…* under the hull list,
+  or *Open* on any GLB that isn't one of ours) makes a model the **main hull** in place of the lofted stations, which
+  are kept (*Back to stations* / *Back to the model*); Length, Beam, Height, Hook and Arch still reshape it. On
+  import: the axis the bow faces (Blender +X matches this tool's own export; -Y is Blender's Front view), units
+  (metres: 1 unit = 100 cm) and a scale. Points are welded and flat neighbouring triangles merged into polygons, so a
+  flat panel is one face a flush socket can be cut into. Models live in the project (and the exported GLB);
+  *Reload from file* reads the file again after a change in Blender, keeping placement and stretch. A mesh with
+  holes is flagged (open edges): close it for the solver to see it as solid. Draco / meshopt compressed files are
+  refused: export with compression off.
 - **Arcs**: as before. On an asymmetric hull hardpoints are placed one by one, not in mirrored pairs.
 - **Engines**: one or more, each at the stern of the main hull or of a body, offset in Y and Z, optionally mirrored.
   Sockets `EngineSocket` (the ShipClass's `EngineSocketName`), then `EngineSocket_02`, `_03` ...
@@ -120,11 +131,12 @@ Designer before exporting into it, or it keeps its own copy. Then pick weapons t
 | `main.js` | Electron main process: window, file dialogs, export (GLB + sidecar), the `.dehull` passed by the editor |
 | `shipdesigner.js` | Export to the Ship Designer: find it, add / update the ship in a `.deships`, launch it |
 | `preload.js` | Safe bridge (`window.native`) |
-| `app/js/geom.js` | Everything without a DOM: project model, loft, parts, ray casting, solver, heatmap, socket cutting, GLB |
+| `app/js/geom.js` | Everything without a DOM: project model, loft, parts, model import (glTF reader, weld, flat-face merge), ray casting, solver, heatmap, socket cutting, GLB |
 | `app/js/viewer.js` | three.js viewport: mesh, edges, stations, gizmo, locators, arc fans, heat dots |
 | `app/js/app.js` | Controller: hull list, tabs, profile editor, undo, files, export |
-| `test/geom.js` | Core tests (`npm test`): triangulation, closed shells, solver rules, socket frames, GLB |
+| `test/geom.js` | Core tests (`npm test`): triangulation, closed shells, solver rules, socket frames, GLB, model import |
 | `test/shipdesigner.js` | Ship Designer export (`npm test`): new project, update keeping weapons and hand-made sockets, no data errors |
+| `test/gltf-fixture.js` | Writes small GLB / glTF files the way Blender's exporter does, for the import tests |
 | `test/ui.js` | Drives the real app with Playwright (borrowed from the Research Designer's node_modules), exports to a temp folder |
 | `test/make_icon.js` | Draws `icon.png` / `icon.ico` |
 

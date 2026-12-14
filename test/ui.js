@@ -83,6 +83,54 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
   await page.click('#modal button:has-text("Close")');
   await shot("05c-shaped");
 
+  // Models (GLB from Blender): a two-object file as parts, reloaded after it changes; then a new hull on a model.
+  {
+    const { makeGLB, boxObj } = require("./gltf-fixture.js");
+    const mdir = fs.mkdtempSync(path.join(os.tmpdir(), "hb-models-"));
+    const partsPath = path.join(mdir, "Greebles.glb");
+    fs.writeFileSync(partsPath, makeGLB([boxObj("Antenna", 0.2, 1, 0.2, { translation: [-2, 3, 0] }), boxObj("Vent", 0.6, 0.2, 0.4, { translation: [1, 2, 0] })]).bytes);
+    const n0 = await page.evaluate(() => window.HB.P.hulls[0].parts.length);
+    await page.evaluate(async (p) => { const f = await window.native.readModel(p); window.HB.api.importDialog("parts", f); }, partsPath);
+    await page.waitForSelector("#imInfo .r");
+    ok(/2 objects/.test(await page.textContent("#modal")), "the import dialog lists the file's objects");
+    await shot("09-import-parts");
+    await page.click("#imGo");
+    const imp = await page.evaluate(() => { const h = window.HB.P.hulls[0]; return { parts: h.parts.filter((p) => p.kind === "mesh"), meshes: h.meshes.length }; });
+    ok(await page.evaluate((n) => window.HB.P.hulls[0].parts.length === n + 2, n0) && imp.meshes === 2, "two mesh parts and their models are added");
+    ok(imp.parts.every((p) => p.group === "Greebles") && imp.parts.some((p) => p.name === "Antenna" && Math.abs(p.pos.Z - 300) < 1e-6 && Math.abs(p.pos.X + 200) < 1e-6), "each keeps its place from the file (glTF Y up is Z), grouped by the file");
+    ok(await page.evaluate(() => window.HB.builds.get(window.HB.P.hulls[0].id).faces.some((f) => f.src === "part" && window.HB.P.hulls[0].parts.find((p) => p.id === f.part).kind === "mesh")), "mesh parts build");
+    await shot("10-mesh-parts");
+    // the file changes in Blender: the antenna is twice as tall; reload keeps the part's place and stretch
+    fs.writeFileSync(partsPath, makeGLB([boxObj("Antenna", 0.2, 2, 0.2, { translation: [-2, 3, 0] }), boxObj("Vent", 0.6, 0.2, 0.4, { translation: [1, 2, 0] })]).bytes);
+    await page.evaluate(() => { const h = window.HB.P.hulls[0], p = h.parts.find((x) => x.name === "Antenna"); window.HB.sel = { kind: "part", id: p.id }; window.HB.api.renderEditor(); });
+    await page.click("#pmReload");
+    await page.waitForFunction(() => window.HB.P.hulls[0].parts.find((x) => x.name === "Antenna").size.Z === 400);
+    ok(true, "reload from file picks up the change (the antenna's height 200 -> 400 cm)");
+    await page.keyboard.press("Control+z");
+    ok(await page.evaluate(() => window.HB.P.hulls[0].parts.find((x) => x.name === "Antenna").size.Z === 200), "and undo takes it back");
+
+    // A whole hull from a model: this tool's own export of a stretched hull, as Blender would hand it back.
+    const H = G.newProject(), hh = H.hulls[0]; hh.style.length = 1.4; hh.style.hook = 0.3;
+    const hullPath = path.join(mdir, "Cruiser.glb");
+    fs.writeFileSync(hullPath, G.toGLB(hh, G.build(hh, H.settings), H.settings));
+    const nh = await page.evaluate(() => window.HB.P.hulls.length);
+    await page.evaluate(async (p) => { const f = await window.native.readModel(p); window.HB.api.importDialog("newHull", f); }, hullPath);
+    await page.waitForSelector("#imInfo .r");
+    await shot("11-import-hull");
+    await page.click("#imGo");
+    const mh = await page.evaluate(() => { const h = window.HB.P.hulls.at(-1), b = window.HB.builds.get(h.id); return { n: window.HB.P.hulls.length, base: !!h.base, name: h.name, hull: b.faces.filter((f) => f.src === "hull").length, err: b.error || null }; });
+    ok(mh.n === nh + 1 && mh.base && mh.name === "Cruiser" && mh.hull > 0 && !mh.err, `a new hull built on the model (${mh.hull} faces)`);
+    await page.evaluate(() => { const h = window.HB.P.hulls.at(-1); window.HB.api.edit(() => { h.arcs.push(window.Geom.newArc("DorsalTurret", "Dorsal", { count: 2 })); }); });
+    const mhp = await page.evaluate(() => { const h = window.HB.P.hulls.at(-1); return window.HB.builds.get(h.id).hardpoints.length; });
+    ok(mhp >= 2, `hardpoints are placed on the model hull (${mhp})`);
+    await shot("12-model-hull");
+    await page.click("#toStations");
+    ok(await page.evaluate(() => !window.HB.P.hulls.at(-1).base), "back to stations");
+    await page.click("#backModel");
+    ok(await page.evaluate(() => !!window.HB.P.hulls.at(-1).base), "and back to the model");
+    await page.evaluate(() => { window.HB.hullId = window.HB.P.hulls[0].id; window.HB.api.rebuild(); });
+  }
+
   // Export: the dialog's File section, into a temp folder, with the sockets JSON.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hb-export-"));
   const glbPath = path.join(dir, "Frigate.glb"), dsPath = path.join(dir, "Fleet.deships");

@@ -386,5 +386,109 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
   ok(b.budget === 1000 && b.shells === 1, "a frigate's triangle target and shell count");
 }
 
+// --- imported models (GLB / glTF)
+const { makeGLB, boxObj } = require("./gltf-fixture.js");
+const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((j) => [m.V[j * 3], m.V[j * 3 + 1], m.V[j * 3 + 2]]); for (let i = 1; i + 1 < P.length; i++) v += G.dot(P[0], G.cross(P[i], P[i + 1])) / 6; } return v; };
+{
+  // a 4 x 2 x 1 m box (glTF: 4 along X, 2 up Y, 1 along Z), moved 3 m forward
+  const file = makeGLB([boxObj("Hull", 2, 1, 0.5, { translation: [3, 0, 0] })]);
+  const objs = G.readModel(file);
+  ok(objs.length === 1 && objs[0].name === "Hull" && objs[0].F.length === 36, "a GLB's object is read with its triangles");
+  const [m] = G.importModel(file, {});
+  ok(m.mesh.faces.length === 6 && m.mesh.faces.every((f) => f.length === 4), "a box's split vertices weld and its triangle pairs merge into 6 quads");
+  ok(m.mesh.open === 0 && m.mesh.tris === 12, "the welded box is closed");
+  ok(near(m.mesh.size.X, 400) && near(m.mesh.size.Y, 100) && near(m.mesh.size.Z, 200), "metres to cm, and glTF's Y up becomes the game's Z (glTF Z is the game's Y)");
+  ok(near(m.centre[0], 300) && near(m.centre[1], 0) && near(m.centre[2], 0), "the node's translation places it (3 m forward)");
+  ok(near(meshVol(m.mesh), 400 * 100 * 200, 1), "the faces wind out of the solid (positive volume)");
+  const [r] = G.importModel(file, { forward: "-Y" });
+  ok(near(r.mesh.size.X, 100) && near(r.mesh.size.Y, 400) && near(r.centre[1], -300), "Blender front -Y: the model's -Y becomes the game's X (its +X is to port)");
+  const [c] = G.importModel(file, { units: "cm", scale: 2 });
+  ok(near(c.mesh.size.X, 8) && near(c.centre[0], 6), "units in cm and a scale");
+  const [mir] = G.importModel(makeGLB([boxObj("Mir", 1, 1, 1, { scale: [-1, 1, 1] })]), {});
+  ok(meshVol(mir.mesh) > 0, "a mirrored node (negative scale) still winds out");
+  const [rot] = G.importModel(makeGLB([boxObj("Rot", 2, 0.5, 0.5, { rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] })]), {});
+  ok(near(rot.mesh.size.X, 100) && near(rot.mesh.size.Y, 400), "a node's rotation applies (90° about glTF Y turns X toward the game's Y)");
+  const [u8] = G.importModel(makeGLB([boxObj("U8", 1, 1, 1)], { u8: true }), {});
+  ok(u8.mesh.faces.length === 6, "8-bit indices");
+  const flat = boxObj("Flat", 1, 1, 1); const unidx = { name: "Flat", pos: flat.idx.flatMap((i) => flat.pos.slice(i * 3, i * 3 + 3)), idx: null };
+  const [ni] = G.importModel(makeGLB([unidx]), {});
+  ok(ni.mesh.faces.length === 6 && ni.mesh.open === 0, "an unindexed mesh");
+  const [gl] = G.importModel(makeGLB([boxObj("G", 1, 1, 1)], { gltf: true }), {});
+  ok(gl.mesh.faces.length === 6, "a .gltf with its buffer as a data URI");
+  const two = makeGLB([boxObj("A", 1, 1, 1), boxObj("B", 1, 1, 1, { translation: [0, 0, 5] })]);
+  ok(G.importModel(two, {}).length === 2 && G.importModel(two, { merge: true }).length === 1, "objects one by one, or merged into one model");
+  ok(G.importModel(two, { only: "B" })[0].centre[1] === 500, "one object by name (reloading it)");
+  const open = boxObj("Open", 1, 1, 1); open.idx = open.idx.slice(0, 30);
+  ok(G.importModel(makeGLB([open]), {})[0].mesh.open === 4, "a box with a face missing has 4 open edges");
+  let threw = false; try { G.importModel({ bytes: new Uint8Array(40) }, {}); } catch (e) { threw = /not a GLB/.test(e.message); }
+  ok(threw, "a file that isn't a GLB is refused");
+}
+{
+  // this tool's own export reads back as the same solid
+  const { h, S } = fresh();
+  const b = G.build(h, S), glb = G.toGLB(h, b, S);
+  const [m] = G.importModel({ bytes: glb }, { merge: true });
+  const hv = vol(b.tris);
+  ok(m.mesh.open === 0, "an exported hull (sockets cut) imports closed");
+  ok(near(meshVol(m.mesh), hv, Math.abs(hv) * 1e-4), "an exported hull imports with the same volume");
+  ok(m.mesh.faces.length < b.tris.length, "its flat triangles merge back into fewer faces");
+  const cx = (b.bounds.min[0] + b.bounds.max[0]) / 2;
+  ok(near(m.centre[0], cx, 0.05), "and lands where it was (forward +X matches the export)");
+}
+{
+  // a model as a part and as the main hull
+  const { P, h, S } = fresh();
+  const [m] = G.importModel(makeGLB([boxObj("Bridge", 1, 0.5, 0.75)]), {});
+  h.meshes.push(m.mesh);
+  const part = G.newMeshPart(m.mesh, [-100, 0, 200]);
+  h.parts.push(part);
+  let f = G.buildFaces(h).filter((x) => x.part === part.id);
+  ok(f.length === 6 && closedShell(f.map((x) => x.pts)), "a mesh part is a closed shell");
+  part.size = { X: 400, Y: 150, Z: 100 };
+  f = G.buildFaces(h).filter((x) => x.part === part.id);
+  const xs = f.flatMap((x) => x.pts.map((p) => p[0]));
+  ok(near(Math.max(...xs) - Math.min(...xs), 400), "its size stretches it");
+  part.mirror = true; part.pos.Y = 300;
+  ok(G.buildFaces(h).filter((x) => x.part === part.id).length === 12, "a mirrored mesh part off the centreline has a twin");
+  const big = G.importModel(makeGLB([boxObj("Slab", 6, 1.5, 2)]), {})[0];
+  h.meshes.push(big.mesh);
+  h.base = { mesh: big.mesh.id, pos: { X: 0, Y: 0, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, size: G.clone(big.mesh.size) };
+  h.parts = []; h.pins = [];
+  const b = G.build(h, S);
+  ok(b.faces.filter((x) => x.src === "hull").length === 6, "a model as the main hull replaces the lofted stations");
+  ok(b.hardpoints.some((x) => x.arc === "DorsalTurret" && x.mode === "flush"), "hardpoints are cut flush into the model hull's flat top");
+  ok(near(b.engineBoxes[0].aft, -600), "the engine sits at the model hull's stern");
+  ok(G.stationRings(h).every((r) => r.owner !== null), "the main hull's stations aren't drawn on a model hull");
+  ok(near(G.surfaceAt(h, 0, "top")[2], 150) && near(G.surfaceAt(h, 0, "side")[1], 200), "the surface of a model hull (arrays along it)");
+  h.style.length = 1.5;
+  const xs2 = G.buildFaces(h).filter((x) => x.src === "hull").flatMap((x) => x.pts.map((p) => p[0]));
+  ok(near(Math.max(...xs2) - Math.min(...xs2), 1800), "the Length knob stretches a model hull");
+  ok(!G.validate(P, new Map()).some((x) => x.level === "error"), "a model hull with no stations to speak of validates");
+  const P2 = G.load(G.save(P));
+  ok(JSON.stringify(P2) === JSON.stringify(P), "models save and load with the project");
+  const back = G.fromGLB(G.toGLB(h, G.build(h, S), S));
+  ok(back && back.hull.meshes.length === 2 && G.baseOf(back.hull), "an exported GLB carries its models (Open reads the hull back)");
+  const sn = G.takeSnapshot(h, "S");
+  ok(!sn.data.meshes && G.meshesUsed(h).has(big.mesh.id), "a snapshot points at the models instead of copying them");
+  h.base = null;
+  ok(G.pruneMeshes(h) === 1 && h.meshes.length === 1, "a model only a snapshot uses is kept; an unused one goes");
+  h.snapshots = [];
+  ok(G.pruneMeshes(h) === 1 && h.meshes.length === 0, "and when the snapshot goes, so does its model");
+  h.base = { mesh: "gone", pos: {}, rot: {}, size: {} };
+  ok(G.validate(P, new Map()).some((x) => x.level === "error" && /model is missing/.test(x.msg)), "a missing model is an error");
+}
+{
+  // library pieces carry their models
+  const { h } = fresh();
+  const [m] = G.importModel(makeGLB([boxObj("Greeble", 0.3, 0.3, 0.3)]), {});
+  h.meshes.push(m.mesh);
+  const p = G.newMeshPart(m.mesh, [0, 0, 150]); h.parts.push(p);
+  const pc = G.pieceFrom(h, "Greeble", [p.id], [], [0, 0, 120]);
+  ok(pc.meshes && pc.meshes.length === 1 && pc.meshes[0].id === m.mesh.id, "a piece saved from a mesh part carries its model");
+  const other = fresh().h;
+  G.placePiece(other, pc, [0, 0, 150], [0, 0, 1]);
+  ok(other.meshes.length === 1 && G.buildFaces(other).some((x) => x.src === "part"), "placing it on another hull brings the model along");
+}
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

@@ -99,6 +99,23 @@ ipcMain.handle("sdExport", guard((o) => {
   return r;
 }));
 ipcMain.handle("readFile", guard((p) => ({ path: p, name: path.basename(p), text: fs.readFileSync(p, "utf8") })));
+// A model to import (from Blender, say): a GLB as bytes, or a .gltf as text with the external buffers it names (read
+// from beside it) as bytes, keyed by their uri.
+ipcMain.handle("readModel", guard((p) => {
+  const name = path.basename(p);
+  if (!fs.existsSync(p)) throw new Error(`${p} isn't there any more.`);
+  if (/\.gltf$/i.test(p)) {
+    const text = fs.readFileSync(p, "utf8"), json = JSON.parse(text), buffers = {};
+    for (const b of json.buffers || []) {
+      if (!b.uri || /^data:/i.test(b.uri)) continue;
+      const f = path.resolve(path.dirname(p), decodeURIComponent(b.uri));
+      if (!fs.existsSync(f)) throw new Error(`The .gltf needs ${b.uri} beside it.`);
+      buffers[b.uri] = new Uint8Array(fs.readFileSync(f));
+    }
+    return { path: p, name, text, buffers };
+  }
+  return { path: p, name, bytes: new Uint8Array(fs.readFileSync(p)) };
+}));
 // Export: the GLB and its <name>.sockets.json beside it. o: { path (or null: ask), name, glb (Uint8Array), sockets (text) }
 ipcMain.handle("exportHull", guard(async (o) => {
   let p = o.path;

@@ -48,7 +48,7 @@ code{background:#262626;border-radius:3px;padding:0 4px;font-size:12px}
 .item .sub{color:var(--dim);font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{font-size:10.5px;font-weight:700;border-radius:8px;padding:0 6px;line-height:16px}
 .badge.e{background:#5a1f1f;color:#ffb0a8}.badge.w{background:#4d3f12;color:#f3d27a}
-#list .lfoot{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}
+#list .lfoot{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-top:1px solid var(--line)}
 #editor{width:470px;background:var(--panel);border-right:1px solid var(--line);overflow:auto;flex:none}
 #editor.wide{flex:1;width:auto}
 .ehead{position:sticky;top:0;background:var(--panel);z-index:2;padding:10px 12px 0;border-bottom:1px solid var(--line)}
@@ -188,4 +188,4 @@ code{background:#262626;border-radius:3px;padding:0 4px;font-size:12px}
 #vtools .layers button{padding:1px 6px;font-size:11px;margin-left:2px}
 #vtools .layers button.locked{border-color:#a07d2a}
 #vtools select{padding:1px 4px}
-#list .lfoot button{flex:1;padding:5px 4px}
+#list .lfoot button{flex:1 1 40%;padding:5px 4px;white-space:nowrap}

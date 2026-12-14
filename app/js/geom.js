@@ -232,6 +232,8 @@
       engines: [newEngine()],
       snapshots: [],
       ref: null,
+      meshes: [],                   // models imported from GLB / glTF (mesh parts and base use them)
+      base: null,                   // { mesh, pos, rot, size }: the main hull is that model, not the stations
     };
   }
   function newPart(kind, at) {
@@ -287,6 +289,8 @@
     for (const p of h.parts) { if (!p.layer) p.layer = p.kind === "block" || p.kind === "sponson" ? "Structure" : "Detail"; if (p.group === undefined) p.group = ""; }
     for (const b of h.bodies) { b.stations = b.stations || []; if (!b.layer) b.layer = "Structure"; if (b.symmetric === undefined) b.symmetric = true; for (const s of b.stations) { if (s.pitch === undefined) s.pitch = 0; if (s.y === undefined) s.y = 0; } }
     if (h.ref === undefined) h.ref = null;
+    h.meshes = Array.isArray(h.meshes) ? h.meshes.filter((m) => m && m.id && Array.isArray(m.V) && Array.isArray(m.faces)) : [];
+    if (h.base === undefined) h.base = null;
     return h;
   }
   function load(text) {
@@ -436,22 +440,23 @@
   // back the stations exactly.
   function styleOf(hull) { return Object.assign({}, STYLE_NEUTRAL, hull.style || {}); }
   function styleFrame(hull) {
-    const xs = hull.stations.map((s) => num(s.x));
+    const br = baseXRange(hull);
+    const xs = br || hull.stations.map((s) => num(s.x));
     const x0 = xs.length ? Math.min(...xs) : 0, x1 = xs.length ? Math.max(...xs) : 1;
     return { x0, x1, xc: (x0 + x1) / 2, L: Math.max(1, x1 - x0) };
   }
   // A point (game cm) from the designer's space into the styled space (the overall scales only: parts, bodies, engines).
   // The keel's vertical shift at designer x from the hook and sag knobs (cm).
-  function keelShift(hull, x) {
-    const s = styleOf(hull), f = styleFrame(hull), t = (x - f.x0) / f.L;
+  function keelShift(hull, x, frame) {
+    const s = styleOf(hull), f = frame || styleFrame(hull), t = (x - f.x0) / f.L;
     let z = 0;
     if (t > 0.55) z -= s.hook * 0.22 * f.L * s.length * ((Math.min(t, 1.2) - 0.55) / 0.45) ** 2; // + droops the bow
     z += s.sag * 0.08 * f.L * s.length * Math.max(0, 1 - (2 * t - 1) ** 2);                      // + arches the middle up
     return z;
   }
-  function styleScalePoint(hull, p) {
-    const s = styleOf(hull), f = styleFrame(hull);
-    return [f.xc + (p[0] - f.xc) * s.length, p[1] * s.beam, p[2] * s.height + keelShift(hull, p[0])];
+  function styleScalePoint(hull, p, frame) {
+    const s = styleOf(hull), f = frame || styleFrame(hull);
+    return [f.xc + (p[0] - f.xc) * s.length, p[1] * s.beam, p[2] * s.height + keelShift(hull, p[0], f)];
   }
   function effectiveStations(hull) {
     const s = styleOf(hull), f = styleFrame(hull);
@@ -487,6 +492,11 @@
     for (const b of hull.bodies) {
       b.pos = V(sc(b.pos));
       for (const st of b.stations) { st.x = tidy(num(st.x) * s.length); st.w = tidy(num(st.w) * s.beam); st.h = tidy(num(st.h) * s.height); st.z = tidy(num(st.z) * s.height); }
+    }
+    if (hull.base && hull.base.size) {
+      // a model hull: its size and place take the overall scales (the keel's hook and arch can't be baked into it)
+      hull.base.pos = V(sc(hull.base.pos || {}));
+      hull.base.size = { X: tidy(num(hull.base.size.X) * s.length), Y: tidy(num(hull.base.size.Y) * s.beam), Z: tidy(num(hull.base.size.Z) * s.height) };
     }
     for (const e of hull.engines) { e.Y = tidy(num(e.Y) * s.beam); e.Z = tidy(num(e.Z) * s.height); e.width = tidy(num(e.width) * s.beam); e.height = tidy(num(e.height) * s.height); e.length = tidy(num(e.length) * s.length); }
     for (const p of hull.pins) { const q = sc([num(p.Location.X), num(p.Location.Y), num(p.Location.Z)]); p.Location = V(q); }
@@ -551,7 +561,8 @@
   }
 
   // ---------------------------------------------------------------- snapshots
-  const snapshotData = (hull) => { const c = clone(hull); delete c.snapshots; delete c.exportPath; delete c.shipDesigner; return c; };
+  // (The models stay the hull's: a snapshot only points at them, and they're kept while one does.)
+  const snapshotData = (hull) => { const c = clone(Object.assign({}, hull, { meshes: undefined, snapshots: undefined })); delete c.exportPath; delete c.shipDesigner; return c; };
   function takeSnapshot(hull, name) {
     hull.snapshots = hull.snapshots || [];
     const s = { id: newId("sn"), name: name || `Snapshot ${hull.snapshots.length + 1}`, data: snapshotData(hull) };
@@ -562,7 +573,7 @@
   function restoreSnapshot(hull, snapId) {
     const s = (hull.snapshots || []).find((x) => x.id === snapId);
     if (!s) return false;
-    const keep = { id: hull.id, name: hull.name, snapshots: hull.snapshots, exportPath: hull.exportPath, shipDesigner: hull.shipDesigner };
+    const keep = { id: hull.id, name: hull.name, snapshots: hull.snapshots, exportPath: hull.exportPath, shipDesigner: hull.shipDesigner, meshes: hull.meshes };
     for (const k of Object.keys(hull)) delete hull[k];
     Object.assign(hull, clone(s.data), keep);
     if (keep.exportPath === undefined) delete hull.exportPath;
@@ -594,9 +605,10 @@
   // A polygon of n points round the X axis (radius ry by rz), as [x, y, z].
   const roundRing = (x, ry, rz, n, phase = 0) => Array.from({ length: n }, (_, i) => { const a = phase + (i * 2 * Math.PI) / n; return [x, Math.cos(a) * ry, Math.sin(a) * rz]; });
   // A part's shape in its own frame (centre at the origin): a list of polygon faces (unoriented; a closed shell).
-  function partLocal(part) {
+  function partLocal(part, mesh) {
     const sx = num(part.size?.X, 100) / 2, sy = num(part.size?.Y, 100) / 2, sz = num(part.size?.Z, 100) / 2;
     const kind = part.kind;
+    if (kind === "mesh") return meshLocal(mesh, part.size);
     if (kind === "cylinder") {
       const n = clamp(Math.round(num(part.segments, 8)), 3, 24), r2 = Math.max(0, num(part.radius2, 1));
       return ringShell([roundRing(-sx, sy, sz, n, Math.PI / n), roundRing(sx, sy * r2, sz * r2, n, Math.PI / n)], false, "cy");
@@ -693,6 +705,20 @@
   // The main hull's surface at x, in the designer's (unstyled) space: [x, half width (top / bottom: 0), z of the top,
   // bottom or centre]. Interpolates between the two stations either side of x.
   function surfaceAt(hull, x, surface = "top") {
+    if (baseOf(hull)) {
+      // a model hull: its cut at x; the top and bottom where the cut crosses the centreline (else its highest and lowest)
+      const segs = sliceFaces(baseLocalFaces(hull), x);
+      if (!segs.length) return [x, 0, 0];
+      const zs = [];
+      let yMax = -Infinity, zAt = 0, zLo = Infinity, zHi = -Infinity;
+      for (const [a, b] of segs) {
+        for (const p of [a, b]) { zLo = Math.min(zLo, p[1]); zHi = Math.max(zHi, p[1]); if (p[0] > yMax) { yMax = p[0]; zAt = p[1]; } }
+        if ((a[0] <= 0 && b[0] >= 0) || (a[0] >= 0 && b[0] <= 0)) zs.push(Math.abs(b[0] - a[0]) < 1e-9 ? Math.max(a[1], b[1]) : a[1] + (b[1] - a[1]) * (-a[0] / (b[0] - a[0])));
+      }
+      if (surface === "side") return [x, yMax, zAt];
+      if (surface === "bottom") return [x, 0, zs.length ? Math.min(...zs) : zLo];
+      return [x, 0, zs.length ? Math.max(...zs) : zHi];
+    }
     const st = hull.stations.slice().sort((a, b) => num(a.x) - num(b.x));
     if (!st.length) return [x, 0, 0];
     let a = st[0], b = st[st.length - 1];
@@ -723,7 +749,7 @@
         if (c.kind === "ring") sized.size = { X: num(c.size?.X, 40) * S.length, Y: num(c.size?.Y, 300) * Math.min(S.beam, S.height), Z: num(c.size?.Z, 30) * Math.min(S.beam, S.height) };
         const R = Axes.rotatorToMatrix(c.rot || {});
         const ctr = scalePt([num(c.pos?.X), num(c.pos?.Y), num(c.pos?.Z)]);
-        faces = partLocal(sized).map((f) => ({ pts: f.pts.map((p) => add(ctr, matApply(R, p))), key: f.key }));
+        faces = partLocal(sized, c.kind === "mesh" ? meshOf(hull, c.mesh) : null).map((f) => ({ pts: f.pts.map((p) => add(ctr, matApply(R, p))), key: f.key }));
       }
       const tagged = (fs, m) => orientShell(fs.map((f) => ({ pts: m ? f.pts.map(mirrorY) : f.pts.slice(), src: "part", part: part.id, layer: part.layer || "Detail", key: `${part.id}#${c.copy}:${f.key}${m ? "m" : ""}`, mirrored: !!m, copy: c.copy })));
       out.push(...tagged(faces, false));
@@ -753,7 +779,7 @@
   function stationRings(hull) {
     const out = [];
     const K = clamp(Math.round(num(hull.sides, 8) / 2) * 2, 4, 32);
-    const eff = effectiveStations(hull), asym = hull.symmetric === false, S = styleOf(hull);
+    const eff = baseOf(hull) ? [] : effectiveStations(hull), asym = hull.symmetric === false, S = styleOf(hull);
     eff.forEach((e, i) => {
       const r = ring(e, K, { asymmetric: asym, fullness: S.fullness });
       out.push({ owner: null, id: hull.stations[i].id, ring: r, top: [e.x, asym ? num(e.y) : 0, Math.max(...r.map((p) => p[2]))], centre: [e.x, asym ? num(e.y) : 0, e.z], station: e, sides: K, asymmetric: asym });
@@ -778,8 +804,9 @@
   function engineBoxes(hull) {
     const out = [];
     const S = styleOf(hull);
-    const eff = effectiveStations(hull);
-    const mainAft = eff.length ? Math.min(...eff.map((s) => num(s.x))) : 0;
+    let mainAft = 0;
+    if (baseOf(hull)) { let m = Infinity; for (const f of baseFaces(hull)) for (const p of f.pts) m = Math.min(m, p[0]); mainAft = Number.isFinite(m) ? m : 0; }
+    else { const eff = effectiveStations(hull); mainAft = eff.length ? Math.min(...eff.map((s) => num(s.x))) : 0; }
     for (const e of hull.engines || []) {
       if (!e.enabled) continue;
       let aft = mainAft, yc = num(e.Y) * S.beam, zc = num(e.Z) * S.height;
@@ -810,7 +837,7 @@
   // Every face of the blockout before sockets are cut, with its plane: n (unit), frame, 2D outline, flatness.
   function buildFaces(hull) {
     const S = styleOf(hull);
-    const faces = loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" });
+    const faces = baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" });
     for (const f of faces) f.layer = "Structure";
     for (const b of hull.bodies || []) faces.push(...bodyFaces(b, hull));
     for (const p of hull.parts) faces.push(...partFaces(p, hull));
@@ -927,10 +954,333 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- imported models (GLB / glTF, e.g. from Blender)
+  // A model is read once, turned into game space and kept in the hull (hull.meshes): { id, name, V (flat [x, y, z...],
+  // cm, centred on its bounding box), faces (polygons: index lists, wound out of the solid), size {X, Y, Z} (its
+  // bounding box), tris (triangles read), open (edges with one face only: 0 for a closed shell), src (where it came
+  // from, to reload it) }. A part of kind "mesh" places one (its size scales it), and hull.base may make one the main
+  // hull in place of the lofted stations.
+  const GLTF_COMP = { 5120: [1, 127], 5121: [1, 255], 5122: [2, 32767], 5123: [2, 65535], 5125: [4, 0], 5126: [4, 0] };
+  const GLTF_N = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+  function b64bytes(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  // count elements of n components from a buffer view.
+  function gltfView(json, bufs, viewIx, byteOffset, comp, n, count, normalized) {
+    const spec = GLTF_COMP[comp];
+    if (!spec) throw new Error(`unsupported component type ${comp}`);
+    const [size, max] = spec;
+    const v = (json.bufferViews || [])[viewIx];
+    if (!v) throw new Error(`buffer view ${viewIx} is missing`);
+    const buf = bufs[v.buffer];
+    if (!buf) throw new Error("a buffer the file points to wasn't found (a .gltf needs its .bin beside it)");
+    const stride = v.byteStride || size * n, base = buf.byteOffset + num(v.byteOffset) + num(byteOffset);
+    if (count > 0 && base + (count - 1) * stride + n * size > buf.byteOffset + buf.byteLength) throw new Error("an accessor runs past the end of its buffer");
+    const dv = new DataView(buf.buffer);
+    const get = { 5120: (o) => dv.getInt8(o), 5121: (o) => dv.getUint8(o), 5122: (o) => dv.getInt16(o, true), 5123: (o) => dv.getUint16(o, true), 5125: (o) => dv.getUint32(o, true), 5126: (o) => dv.getFloat32(o, true) }[comp];
+    const out = new Float64Array(count * n);
+    for (let i = 0; i < count; i++) for (let k = 0; k < n; k++) {
+      let x = get(base + i * stride + k * size);
+      if (normalized && max) x = Math.max(x / max, -1);
+      out[i * n + k] = x;
+    }
+    return out;
+  }
+  function gltfAccessor(json, bufs, ix) {
+    const a = (json.accessors || [])[ix];
+    if (!a) throw new Error(`accessor ${ix} is missing`);
+    const n = GLTF_N[a.type] || 1;
+    const out = a.bufferView !== undefined ? gltfView(json, bufs, a.bufferView, a.byteOffset, a.componentType, n, a.count, a.normalized) : new Float64Array(a.count * n);
+    const sp = a.sparse;
+    if (sp && sp.count) {
+      const idx = gltfView(json, bufs, sp.indices.bufferView, sp.indices.byteOffset, sp.indices.componentType, 1, sp.count, false);
+      const val = gltfView(json, bufs, sp.values.bufferView, sp.values.byteOffset, a.componentType, n, sp.count, a.normalized);
+      for (let i = 0; i < sp.count; i++) for (let k = 0; k < n; k++) out[idx[i] * n + k] = val[i * n + k];
+    }
+    return out;
+  }
+  // 4x4 matrices, column-major as glTF writes them.
+  const m4mul = (a, b) => { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
+  const m4det3 = (m) => m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
+  function gltfNodeMatrix(nd) {
+    if (Array.isArray(nd.matrix) && nd.matrix.length === 16) return nd.matrix.slice();
+    const [x, y, z, w] = nd.rotation || [0, 0, 0, 1], [sx, sy, sz] = nd.scale || [1, 1, 1], [tx, ty, tz] = nd.translation || [0, 0, 0];
+    return [
+      (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+      2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+      2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+      tx, ty, tz, 1,
+    ];
+  }
+  // One node's mesh in the file's world space (glTF: metres, Y up): positions V (flat) and triangles F (flat), wound
+  // counter-clockwise seen from outside, as glTF has them. Points and lines are skipped.
+  function gltfMeshAt(json, bufs, meshIx, M) {
+    const mesh = (json.meshes || [])[meshIx];
+    const V = [], F = [];
+    if (!mesh) return { V, F };
+    const flip = m4det3(M) < 0; // a mirrored node turns its triangles inside out
+    for (const p of mesh.primitives || []) {
+      const mode = p.mode === undefined ? 4 : p.mode;
+      if (mode < 4 || !p.attributes || p.attributes.POSITION === undefined) continue;
+      const pos = gltfAccessor(json, bufs, p.attributes.POSITION), nv = pos.length / 3, b0 = V.length / 3;
+      for (let i = 0; i < nv; i++) {
+        const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+        V.push(M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]);
+      }
+      const ix = p.indices !== undefined ? gltfAccessor(json, bufs, p.indices) : Float64Array.from({ length: nv }, (_, i) => i);
+      const tri = (a, b, c) => { if (a >= nv || b >= nv || c >= nv) return; if (flip) F.push(b0 + a, b0 + c, b0 + b); else F.push(b0 + a, b0 + b, b0 + c); };
+      if (mode === 4) for (let i = 0; i + 2 < ix.length; i += 3) tri(ix[i], ix[i + 1], ix[i + 2]);
+      else if (mode === 5) for (let i = 0; i + 2 < ix.length; i++) { if (i % 2) tri(ix[i + 1], ix[i], ix[i + 2]); else tri(ix[i], ix[i + 1], ix[i + 2]); }
+      else if (mode === 6) for (let i = 1; i + 1 < ix.length; i++) tri(ix[0], ix[i], ix[i + 1]);
+    }
+    return { V, F };
+  }
+  // The objects of a GLB or glTF: [{ name, V, F }] in the file's space, every node's transform applied. file: { bytes }
+  // (a GLB) or { text, buffers: { uri: bytes } } (a .gltf and the external buffers it names).
+  function readModel(file) {
+    let json, bin = null;
+    if (file.bytes) {
+      const u8 = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      if (u8.length < 20 || dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB file");
+      const jl = dv.getUint32(12, true);
+      json = JSON.parse(new TextDecoder().decode(u8.subarray(20, 20 + jl)));
+      if (28 + jl <= u8.length) { const bl = dv.getUint32(20 + jl, true); bin = u8.subarray(28 + jl, Math.min(u8.length, 28 + jl + bl)); }
+    } else json = JSON.parse(file.text);
+    for (const ext of json.extensionsRequired || []) if (/draco|meshopt/i.test(ext)) throw new Error(`The file is compressed (${ext}). Export it again from Blender with compression off.`);
+    const bufs = (json.buffers || []).map((b, i) => {
+      if (b.uri === undefined) return i === 0 ? bin : null;
+      const m = /^data:[^,]*;base64,(.*)$/.exec(b.uri);
+      if (m) return b64bytes(m[1]);
+      return (file.buffers && file.buffers[b.uri]) || null;
+    });
+    const nodes = json.nodes || [], out = [];
+    const sc = (json.scenes || [])[json.scene || 0];
+    let roots = sc && sc.nodes;
+    if (!roots) { const kids = new Set(nodes.flatMap((n) => n.children || [])); roots = nodes.map((_, i) => i).filter((i) => !kids.has(i)); }
+    const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const seen = new Set();
+    const visit = (i, parent) => {
+      const nd = nodes[i]; if (!nd || seen.has(i)) return; seen.add(i);
+      const M = m4mul(parent, gltfNodeMatrix(nd));
+      if (nd.mesh !== undefined) {
+        const o = gltfMeshAt(json, bufs, nd.mesh, M);
+        if (o.F.length) out.push({ name: nd.name || ((json.meshes || [])[nd.mesh] || {}).name || `Object ${out.length + 1}`, V: o.V, F: o.F });
+      }
+      for (const c of nd.children || []) visit(c, M);
+    };
+    for (const r of roots) visit(r, I);
+    return out;
+  }
+  // Blender's axes for the model's front (it's Z up either way). glTF stores Blender (x, y, z) as (x, z, -y).
+  const MODEL_FORWARD = { "+X": [1, 0, 0], "-X": [-1, 0, 0], "+Y": [0, 1, 0], "-Y": [0, -1, 0] };
+  // Positions in the file's space (glTF: metres, Y up) into game cm: X the model's front, Y its right (front x up), Z up.
+  // With the front on Blender's +X this is exactly how this tool's own GLB export reads back. The change of axes is a
+  // mirror (the game's axes are left-handed), so triangles are turned round to stay wound out of the solid.
+  function modelToGame(V, F, opts = {}) {
+    const f = MODEL_FORWARD[opts.forward] || MODEL_FORWARD["+X"], r = cross(f, [0, 0, 1]);
+    const s = (opts.units === "cm" ? 1 : 100) * (num(opts.scale, 1) > 0 ? num(opts.scale, 1) : 1);
+    const P = new Float64Array(V.length);
+    for (let i = 0; i < V.length; i += 3) {
+      const b = [V[i], -V[i + 2], V[i + 1]];
+      P[i] = dot(b, f) * s; P[i + 1] = dot(b, r) * s; P[i + 2] = b[2] * s;
+    }
+    const T = new Uint32Array(F.length);
+    for (let i = 0; i < F.length; i += 3) { T[i] = F[i]; T[i + 1] = F[i + 2]; T[i + 2] = F[i + 1]; }
+    return { P, F: T };
+  }
+  // Triangles (game cm) into a model: points welded (0.01 cm), degenerate triangles dropped, turned out if the whole is
+  // inside out, open edges counted, and flat neighbouring triangles merged into polygons (so a flat panel is one face a
+  // socket can be cut into, as on a lofted hull). Returns { mesh, centre } (centre: where the model's box centre was).
+  function meshFromTris(name, P, F) {
+    const q = 100, map = new Map(), V = [], remap = new Int32Array(P.length / 3);
+    for (let i = 0; i < P.length / 3; i++) {
+      const k = Math.round(P[i * 3] * q) + "," + Math.round(P[i * 3 + 1] * q) + "," + Math.round(P[i * 3 + 2] * q);
+      let j = map.get(k);
+      if (j === undefined) { j = V.length; map.set(k, j); V.push([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]); }
+      remap[i] = j;
+    }
+    let T = [];
+    const seenTri = new Set();
+    for (let t = 0; t + 2 < F.length; t += 3) {
+      const a = remap[F[t]], b = remap[F[t + 1]], c = remap[F[t + 2]];
+      if (a === b || b === c || a === c) continue;
+      const nn = cross(sub(V[b], V[a]), sub(V[c], V[a]));
+      if (len(nn) < 1e-6) continue;
+      const r = a < b && a < c ? [a, b, c] : b < c ? [b, c, a] : [c, a, b], k = r.join(","); // same winding, same key
+      if (seenTri.has(k)) continue; seenTri.add(k);
+      T.push([a, b, c]);
+    }
+    let vol = 0;
+    for (const [a, b, c] of T) vol += dot(V[a], cross(V[b], V[c]));
+    if (vol < 0) T = T.map(([a, b, c]) => [a, c, b]);
+    // edges: directed a>b -> triangle; open = undirected edges not used exactly twice
+    const ekey = (a, b) => a + ">" + b, dir = new Map(), und = new Map();
+    T.forEach((t, i) => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3]; dir.set(ekey(a, b), i); const u = a < b ? a + "," + b : b + "," + a; und.set(u, (und.get(u) || 0) + 1); } });
+    let open = 0; for (const c of und.values()) if (c !== 2) open++;
+    // flat regions: flood fill from a seed across shared edges while a neighbour lies in the seed's plane
+    const tn = T.map(([a, b, c]) => norm(cross(sub(V[b], V[a]), sub(V[c], V[a]))));
+    const group = new Int32Array(T.length).fill(-1), groups = [];
+    const COS = Math.cos(0.5 * D2R), TOL = 0.05;
+    for (let s = 0; s < T.length; s++) {
+      if (group[s] >= 0) continue;
+      const g = groups.length, list = [s], n0 = tn[s], o0 = V[T[s][0]];
+      group[s] = g;
+      for (let k = 0; k < list.length; k++) {
+        const t = T[list[k]];
+        for (let e = 0; e < 3; e++) {
+          const nb = dir.get(ekey(t[(e + 1) % 3], t[e]));
+          if (nb === undefined || group[nb] >= 0 || dot(tn[nb], n0) < COS) continue;
+          if (T[nb].some((v) => Math.abs(dot(sub(V[v], o0), n0)) > TOL)) continue;
+          group[nb] = g; list.push(nb);
+        }
+      }
+      groups.push(list);
+    }
+    const faces = [];
+    const asTris = (list) => { for (const i of list) faces.push(T[i].slice()); };
+    for (const list of groups) {
+      if (list.length === 1) { asTris(list); continue; }
+      // boundary: a triangle edge whose twin isn't in the group; one simple loop becomes a polygon
+      const inG = new Set(list), next = new Map();
+      let bad = false, area = 0;
+      for (const i of list) {
+        const t = T[i];
+        area += len(cross(sub(V[t[1]], V[t[0]]), sub(V[t[2]], V[t[0]]))) / 2;
+        for (let e = 0; e < 3; e++) {
+          const a = t[e], b = t[(e + 1) % 3], tw = dir.get(ekey(b, a));
+          if (tw !== undefined && inG.has(tw)) continue;
+          if (next.has(a)) bad = true;
+          next.set(a, b);
+        }
+      }
+      if (bad || !next.size) { asTris(list); continue; }
+      const start = next.keys().next().value, loop = [start];
+      for (let v = next.get(start), guard = 0; v !== start && v !== undefined && guard <= next.size; v = next.get(v), guard++) loop.push(v);
+      if (loop.length !== next.size || next.get(loop[loop.length - 1]) !== start) { asTris(list); continue; }
+      // drop points where the outline runs straight on
+      let poly = loop.slice();
+      for (let changed = true; changed && poly.length > 3;) {
+        changed = false;
+        for (let i = 0; i < poly.length && poly.length > 3; i++) {
+          const a = V[poly[(i + poly.length - 1) % poly.length]], b = V[poly[i]], c = V[poly[(i + 1) % poly.length]];
+          const u = sub(b, a), w = sub(c, b);
+          if (dot(u, w) > 0 && len(cross(u, w)) <= 1e-5 * len(u) * len(w)) { poly.splice(i, 1); changed = true; i--; }
+        }
+      }
+      const fr = frameOf(tn[list[0]]), pts = poly.map((k) => to2(fr, V[poly[0]], V[k]));
+      const tri = area2(pts) > 0 ? triangulate(pts) : [];
+      const got = tri.reduce((s, t) => s + Math.abs(area2([pts[t[0]], pts[t[1]], pts[t[2]]])), 0);
+      if (poly.length < 3 || area2(pts) <= 0 || Math.abs(got - area) > Math.max(1e-3, area * 0.005)) { asTris(list); continue; }
+      faces.push(poly);
+    }
+    // keep the points used, centred on the bounding box
+    const used = new Map(), out = [];
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const f of faces) for (const k of f) if (!used.has(k)) { used.set(k, out.length); out.push(V[k]); for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], V[k][a]); mx[a] = Math.max(mx[a], V[k][a]); } }
+    if (!out.length) return null;
+    const c = [0, 1, 2].map((a) => (mn[a] + mx[a]) / 2);
+    const flat = [];
+    for (const p of out) flat.push(tidy(p[0] - c[0], 2), tidy(p[1] - c[1], 2), tidy(p[2] - c[2], 2));
+    const mesh = {
+      id: newId("ms"), name: name || "Model", V: flat, faces: faces.map((f) => f.map((k) => used.get(k))),
+      size: { X: tidy(mx[0] - mn[0], 2), Y: tidy(mx[1] - mn[1], 2), Z: tidy(mx[2] - mn[2], 2) }, tris: T.length, open,
+    };
+    return { mesh, centre: c.map((v) => tidy(v, 2)) };
+  }
+  // A model file into models ready to place: [{ name, mesh, centre }] in game cm. opts: { forward ("+X" | "-X" | "+Y" |
+  // "-Y", Blender's axis the model's front faces), units ("m" | "cm"), scale, merge (all objects as one model), only
+  // (just the object with this name) }.
+  function importModel(file, opts = {}) {
+    let objs = readModel(file);
+    if (opts.only) objs = objs.filter((o) => o.name === opts.only);
+    if (!objs.length) throw new Error(opts.only ? `The file has no object named ${opts.only} any more.` : "The file has no triangle meshes in it.");
+    if (opts.merge && objs.length > 1) {
+      const V = [], F = [];
+      for (const o of objs) { const b = V.length / 3; for (const v of o.V) V.push(v); for (const k of o.F) F.push(k + b); }
+      objs = [{ name: opts.name || objs[0].name, V, F }];
+    }
+    const out = [];
+    for (const o of objs) {
+      const g = modelToGame(o.V, o.F, opts);
+      const m = meshFromTris(o.name, g.P, g.F);
+      if (m) out.push({ name: o.name, mesh: m.mesh, centre: m.centre });
+    }
+    if (!out.length) throw new Error("The file's meshes have no area (every triangle is degenerate).");
+    return out;
+  }
+  const meshOf = (hull, id) => (hull && hull.meshes || []).find((m) => m.id === id) || null;
+  // A model's faces in its own frame, stretched to size (each axis its own scale), as partLocal gives them.
+  function meshLocal(mesh, size) {
+    if (!mesh) return [];
+    const k = (a) => { const ms = num(mesh.size && mesh.size[a]); return ms > 1e-6 ? num(size && size[a], ms) / ms : 1; };
+    const kx = k("X"), ky = k("Y"), kz = k("Z"), V = mesh.V;
+    return mesh.faces.map((f, i) => ({ pts: dedupe(f.map((j) => [V[j * 3] * kx, V[j * 3 + 1] * ky, V[j * 3 + 2] * kz])), key: `ms:${i}` })).filter((f) => f.pts.length >= 3 && len(newell(f.pts)) > 1e-6);
+  }
+  // The main hull from a model (hull.base: { mesh, pos, rot, size }), or null when the hull is lofted from its stations.
+  function baseOf(hull) {
+    const b = hull && hull.base;
+    if (!b || !b.mesh) return null;
+    const m = meshOf(hull, b.mesh);
+    return m ? { base: b, mesh: m } : null;
+  }
+  // Its faces in the designer's space (before the style knobs).
+  function baseLocalFaces(hull) {
+    const bm = baseOf(hull); if (!bm) return [];
+    const R = Axes.rotatorToMatrix(bm.base.rot || {}), c = [num(bm.base.pos?.X), num(bm.base.pos?.Y), num(bm.base.pos?.Z)];
+    return meshLocal(bm.mesh, bm.base.size || bm.mesh.size).map((f) => ({ pts: f.pts.map((p) => add(c, matApply(R, p))), key: "base:" + f.key }));
+  }
+  // The X range of the model hull (designer's space), from its box's corners.
+  function baseXRange(hull) {
+    const bm = baseOf(hull); if (!bm) return null;
+    const sz = bm.base.size || bm.mesh.size, R = Axes.rotatorToMatrix(bm.base.rot || {});
+    const xs = [];
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) xs.push(num(bm.base.pos?.X) + matApply(R, [a * num(sz.X) / 2, b * num(sz.Y) / 2, c * num(sz.Z) / 2])[0]);
+    return [Math.min(...xs), Math.max(...xs)];
+  }
+  // Its faces in game space: the style's overall scales and keel shift apply (the knobs that shape stations don't).
+  function baseFaces(hull) {
+    const f = styleFrame(hull);
+    return orientShell(baseLocalFaces(hull).map((x) => ({ pts: x.pts.map((p) => styleScalePoint(hull, p, f)), src: "hull", layer: "Structure", key: x.key })));
+  }
+  // Every model the hull uses: its parts, its base (and the one it had before going back to stations), and those its
+  // snapshots would bring back.
+  function meshesUsed(hull) {
+    const ids = new Set();
+    const scan = (h) => { if (!h) return; for (const p of h.parts || []) if (p.kind === "mesh" && p.mesh) ids.add(p.mesh); if (h.base && h.base.mesh) ids.add(h.base.mesh); if (h.lastBase && h.lastBase.mesh) ids.add(h.lastBase.mesh); };
+    scan(hull);
+    for (const s of hull.snapshots || []) scan(s.data);
+    return ids;
+  }
+  // Drop the models nothing uses any more (a deleted part's). Returns how many went.
+  function pruneMeshes(hull) {
+    const used = meshesUsed(hull), before = (hull.meshes || []).length;
+    hull.meshes = (hull.meshes || []).filter((m) => used.has(m.id));
+    return before - hull.meshes.length;
+  }
+  // A part placing a model: its centre at pos, its box's size, unrotated.
+  function newMeshPart(mesh, pos, o = {}) {
+    return Object.assign({ id: newId("pt"), name: mesh.name || "Model", kind: "mesh", mesh: mesh.id, pos: { X: tidy(num(pos[0]), 2), Y: tidy(num(pos[1]), 2), Z: tidy(num(pos[2]), 2) }, size: clone(mesh.size), rot: { Pitch: 0, Yaw: 0, Roll: 0 }, mirror: false, layer: "Detail", group: "" }, o);
+  }
+  // The cut through some faces at x: segments [[y, z], [y, z]].
+  function sliceFaces(faces, x) {
+    const segs = [];
+    for (const f of faces) {
+      const hits = [];
+      for (let i = 0; i < f.pts.length; i++) {
+        const a = f.pts[i], b = f.pts[(i + 1) % f.pts.length], da = a[0] - x, db = b[0] - x;
+        if ((da <= 0 && db > 0) || (da > 0 && db <= 0)) { const u = da / (da - db); hits.push([a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]); }
+      }
+      for (let i = 0; i + 1 < hits.length; i += 2) segs.push([hits[i], hits[i + 1]]);
+    }
+    return segs;
+  }
+
   // ---------------------------------------------------------------- library pieces (the kitbash palette)
-  // A piece: parts and bodies in a frame whose origin sits on the hull and whose Z points out of it.
+  // A piece: parts and bodies in a frame whose origin sits on the hull and whose Z points out of it (and the models its
+  // mesh parts place).
   function makePiece(name, items) {
-    return { id: newId("pc"), name, parts: clone(items.parts || []), bodies: clone(items.bodies || []) };
+    const P = { id: newId("pc"), name, parts: clone(items.parts || []), bodies: clone(items.bodies || []) };
+    if (items.meshes && items.meshes.length) P.meshes = clone(items.meshes);
+    return P;
   }
   // A piece's parts and bodies placed at point p on a surface with normal n (game space): copies with new ids, their
   // positions and rotations turned so the piece's Z follows n (and its X the ship's X as near as it can).
@@ -963,6 +1313,8 @@
       return c;
     });
     hull.parts.push(...parts); hull.bodies.push(...bodies);
+    hull.meshes = hull.meshes || [];
+    for (const m of piece.meshes || []) if (!meshOf(hull, m.id)) hull.meshes.push(clone(m));
     return { parts, bodies, group };
   }
   // Parts and bodies of the hull saved as a piece, moved so `origin` (game cm) is the piece's origin (no rotation).
@@ -971,7 +1323,8 @@
     const rel = (q) => ({ X: tidy(num(q.X) - o[0]), Y: tidy(num(q.Y) - o[1]), Z: tidy(num(q.Z) - o[2]) });
     const parts = hull.parts.filter((x) => partIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); if (c.from) c.from = rel(c.from); if (c.to) c.to = rel(c.to); c.mirror = false; c.group = ""; return c; });
     const bodies = hull.bodies.filter((x) => bodyIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); c.mirror = false; return c; });
-    return makePiece(name, { parts, bodies });
+    const meshes = [...new Set(parts.filter((p) => p.kind === "mesh").map((p) => p.mesh))].map((id) => meshOf(hull, id)).filter(Boolean);
+    return makePiece(name, { parts, bodies, meshes });
   }
   // The starter pieces (their own frames: origin on the hull, Z out of it).
   function starterPieces() {
@@ -1552,7 +1905,7 @@
       }
     };
     const facing = (r) => { const P = num(r.station.pitch) * D2R; const f = [Math.cos(P), 0, Math.sin(P)]; return r.rot ? matApply(r.rot, f) : f; };
-    check(rings.filter((r) => r.owner === null), "");
+    if (!baseOf(hull)) check(rings.filter((r) => r.owner === null), "");
     for (const b of hull.bodies || []) check(rings.filter((r) => r.owner === b.id), `body ${b.name}: `);
     return msgs;
   }
@@ -1560,7 +1913,10 @@
   function validate(P, builds) {
     const out = [];
     for (const h of P.hulls) {
-      if (h.stations.length < 2) out.push({ level: "error", hull: h.id, msg: `${h.name}: needs at least two stations.` });
+      if (h.base && h.base.mesh && !baseOf(h)) out.push({ level: "error", hull: h.id, msg: `${h.name}: its main hull's model is missing from the project.` });
+      else if (!baseOf(h) && h.stations.length < 2) out.push({ level: "error", hull: h.id, msg: `${h.name}: needs at least two stations.` });
+      for (const p of h.parts) if (p.kind === "mesh" && !meshOf(h, p.mesh)) out.push({ level: "error", hull: h.id, msg: `${h.name}: part ${p.name}'s model is missing from the project.` });
+      for (const id of meshesUsed(h)) { const m = meshOf(h, id); if (m && m.open) out.push({ level: "warn", hull: h.id, msg: `${h.name}: model ${m.name} isn't closed (${m.open} open edge${m.open === 1 ? "" : "s"}): hardpoints on it may be placed wrong. Close it in Blender (fill holes, merge by distance).` }); }
       for (const msg of crossings(h)) out.push({ level: "warn", hull: h.id, msg: `${h.name}: ${msg}` });
       for (const bd of h.bodies || []) if (bd.stations.length < 2) out.push({ level: "error", hull: h.id, msg: `${h.name}: body ${bd.name} needs at least two stations.` });
       const b0 = builds && builds.get(h.id);
@@ -1580,7 +1936,8 @@
     halfProfile, portHalf, ring, profileCoords, loftFaces, loftStations, partFaces, partLocal, bodyFaces, buildFaces, engineBox, engineBoxes, engineSocket, engineSockets, makeScene, rayHit, inside,
     CLASSES, TRI_BUDGET, LAYERS, PART_KINDS, STYLE_NEUTRAL, STYLE_RANGE, newBody, newEngine, upgradeHull, styleOf, effectiveStations, styleScalePoint, keelShift,
     spinePitches, bakeStyle, variations, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
-    parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece, placePiece, pieceFrom, starterPieces, triBudget,
+    parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece,
+    readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, placePiece, pieceFrom, starterPieces, triBudget,
     matMul, matT, matCols, rotatorOf, matApply,
     arcRays, arcCentre, selfSymmetric, candidates, flushFits, solve, heat, buildMesh, build, platformShell,
     gameHardpoints, sidecar, shipData, boundsOf, toGLB, readGLB, fromGLB, validate, safeName,

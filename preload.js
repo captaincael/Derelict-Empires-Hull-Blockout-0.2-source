@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("native", {
   saveFile: (o) => ipcRenderer.invoke("saveFile", o),
   openFile: () => ipcRenderer.invoke("openFile"),
   readFile: (p) => ipcRenderer.invoke("readFile", p),
+  readModel: (p) => ipcRenderer.invoke("readModel", p),
   exportHull: (o) => ipcRenderer.invoke("exportHull", o),
   pickPath: (o) => ipcRenderer.invoke("pickPath", o),
   defaultExportPath: (name) => ipcRenderer.invoke("defaultExportPath", name),
