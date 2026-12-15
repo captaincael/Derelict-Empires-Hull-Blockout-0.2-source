@@ -616,77 +616,100 @@
     const at = (t, sf) => surfaceAt(h, xOf(t), sf);
     const sternSt = h.stations[h.stations.length - 1];
     const scaleBody = (b, s) => { for (const q of b.stations) { q.x = T(q.x * s); q.w = T(q.w * s); q.h = T(q.h * s); q.z = T(q.z * s); } return b; };
-    // --- bodies
+    // --- bodies: seated by ray casts onto the main hull, sunk into it so they join
+    // seat(t, ang, lift, rot, off): a ray cast onto the hull (90 top, 0 starboard, -90 bottom), the part's centre
+    // lift out along the normal, its Z the normal (null if it misses). The bodies cast onto the main hull alone.
+    const seat = (t, ang, lift = 0, rot = null, off = 0) => seatAt(h, surfaceCtx(h), xOf(t), ang, lift, rot, off);
+    const hit = (t, ang, off = 0) => castAt(h, surfaceCtx(h), xOf(t), ang, off);
+    const V = (p) => ({ X: T(p[0]), Y: T(p[1]), Z: T(p[2]) });
+    const halfW = (b) => Math.max(...b.stations.map((q) => num(q.w))) / 2;
+    const mainBodies = [];
     let nacelles = null;
     if (A.prongs) {
       const t0 = Math.min(0.62, tMax - 0.12), side = at(t0, "side");
       const len = L * (1 - t0) * rr(0.95, 1.1), w = B * rr(0.22, 0.32), ht = H * rr(0.55, 0.8);
       const b = newBody("prong", { X: T(xOf(t0)), Y: T(side[1] * rr(0.45, 0.6)), Z: T(side[2]) });
       b.stations = [newStation(T(len), 0, 0), newStation(T(len * 0.55), T(w * 0.8), T(ht * 0.8)), newStation(0, T(w), T(ht))];
-      b.name = "Prong"; b.sides = h.sides; h.bodies.push(b);
+      b.name = "Prong"; b.sides = h.sides; mainBodies.push(b);
     }
     if (chance(A.pods)) {
-      const t = rr(0.3, 0.5), side = at(t, "side");
-      const b = scaleBody(newBody("pod", { X: T(xOf(t)), Y: T(side[1] + 40 * k), Z: T(side[2] - H * rr(0, 0.15)) }), k * rr(0.8, 1.3));
-      b.name = "Side pod"; h.bodies.push(b);
+      const t = rr(0.3, 0.5), q = hit(t, rr(-25, 10));
+      const b = scaleBody(newBody("pod", { X: 0, Y: 0, Z: 0 }), k * rr(0.8, 1.3));
+      if (q) { b.pos = V(add(q.p, mul(q.n, halfW(b) * rr(0.35, 0.6)))); b.name = "Side pod"; mainBodies.push(b); }
     }
     if (chance(A.booms)) {
-      const t = rr(0.1, 0.25), side = at(t, "side");
-      const b = scaleBody(newBody("boom", { X: T(xOf(t)), Y: T(side[1] + B * 0.4), Z: T(side[2]) }), k * rr(0.9, 1.3));
-      b.name = "Boom"; h.bodies.push(b);
-      h.parts.push(Object.assign(newPart("strut"), { name: "Boom strut", from: { X: T(xOf(t)), Y: T(side[1] * 0.7), Z: T(side[2]) }, to: { X: T(xOf(t)), Y: T(side[1] + B * 0.4), Z: T(side[2]) }, size: { X: T(30 * k), Y: T(30 * k), Z: T(30 * k) }, mirror: true, layer: "Structure" }));
+      const t = rr(0.1, 0.25), q = hit(t, rr(-10, 10));
+      if (q) {
+        const b = scaleBody(newBody("boom", { X: 0, Y: 0, Z: 0 }), k * rr(0.9, 1.3)), far = add(q.p, [0, B * 0.4, 0]);
+        b.pos = V(far); b.name = "Boom"; mainBodies.push(b);
+        h.parts.push(Object.assign(newPart("strut"), { name: "Boom strut", from: V(sub(q.p, mul(q.n, 30 * k))), to: V(far), size: { X: T(30 * k), Y: T(30 * k), Z: T(30 * k) }, mirror: true, layer: "Structure" }));
+      }
     }
     if (chance(A.nacelles)) {
       const t = rr(0.02, 0.12), side = at(t + 0.08, "side");
       const y = side[1] + B * rr(0.25, 0.5), z = side[2] + H * rr(-0.3, 0.3);
       const b = scaleBody(newBody("nacelle", { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }), k * rr(0.8, 1.2));
-      b.name = "Nacelle"; h.bodies.push(b); nacelles = b;
-      h.parts.push(Object.assign(newPart("strut"), { name: "Nacelle pylon", from: { X: T(xOf(t) + 200 * k), Y: T(side[1] * 0.6), Z: T(side[2]) }, to: { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }, size: { X: T(28 * k), Y: T(60 * k), Z: T(28 * k) }, mirror: true, layer: "Structure" }));
+      b.name = "Nacelle"; mainBodies.push(b); nacelles = b;
+      // the pylon: from the hull where a ray toward the nacelle meets it
+      const tp = t + (200 * k) / L, q = hit(tp, Math.atan2(z - side[2], y) / D2R);
+      const from = q ? sub(q.p, mul(q.n, 30 * k)) : [xOf(t) + 200 * k, side[1] * 0.6, side[2]];
+      h.parts.push(Object.assign(newPart("strut"), { name: "Nacelle pylon", from: V(from), to: { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }, size: { X: T(28 * k), Y: T(60 * k), Z: T(28 * k) }, mirror: true, layer: "Structure" }));
     }
-    // --- parts
+    h.bodies.push(...mainBodies);
+    // --- parts: seated on the hull and its bodies; box-like ones conform (their undersides morphed onto it)
     const P = (kind, o) => { const p = Object.assign(newPart(kind), o); p.name = uniqueIn(h.parts.map((x) => x.name), p.name); h.parts.push(p); return p; };
+    const PS = (kind, s, o) => (s ? P(kind, Object.assign(o, { pos: s.pos, rot: s.rot })) : null);
+    const sunk = (z) => z / 2 - Math.min(0.15 * z, 10 * k); // a centre's lift so the part sits a little into the hull
     if (chance(A.island)) {
-      const t = rr(0.18, 0.4), tp = at(t, "top");
-      const sx = L * rr(0.08, 0.14), sy = B * rr(0.25, 0.45), sz = H * rr(0.25, 0.45);
-      P("block", { name: "Superstructure", pos: { X: T(tp[0]), Y: 0, Z: T(tp[2] + sz / 2 - H * 0.05) }, size: { X: T(sx), Y: T(sy), Z: T(sz) }, taperX: tidy(rr(0.6, 0.85), 2), taperY: tidy(rr(0.6, 0.9), 2), sweep: T(-sx * rr(0, 0.25)) });
-      if (chance(detail)) P("block", { name: "Bridge", pos: { X: T(tp[0] - sx * 0.1), Y: 0, Z: T(tp[2] + sz * 1.2 - H * 0.05) }, size: { X: T(sx * 0.55), Y: T(sy * 0.7), Z: T(sz * 0.45) }, taperX: 0.8, taperY: 0.85, layer: "Detail" });
+      const t = rr(0.18, 0.4);
+      const sx = L * rr(0.08, 0.14), sy = B * rr(0.25, 0.45), sz = H * rr(0.2, 0.35);
+      const s = seat(t, 90, sunk(sz));
+      if (s) {
+        P("block", { name: "Superstructure", pos: s.pos, rot: s.rot, size: { X: T(sx), Y: T(sy), Z: T(sz) }, taperX: tidy(rr(0.6, 0.85), 2), taperY: tidy(rr(0.6, 0.9), 2), sweep: T(-sx * rr(0, 0.25)), conform: true });
+        if (chance(detail)) {
+          const bz = sz * 0.4, c = add([s.pos.X, s.pos.Y, s.pos.Z], add(mul(s.n, sz / 2 + bz / 2 - bz * 0.15), [-sx * 0.15, 0, 0]));
+          P("block", { name: "Bridge", pos: V(c), rot: s.rot, size: { X: T(sx * 0.45), Y: T(sy * 0.6), Z: T(bz) }, taperX: 0.8, taperY: 0.85, layer: "Detail" });
+        }
+      }
     }
     if (chance(A.sideIsland)) {
-      const t = rr(0.25, 0.45), sd = at(t, "side"), tp = at(t, "top");
-      const sx = L * rr(0.08, 0.12), sz = H * rr(0.6, 1.1);
-      P("block", { name: "Island", pos: { X: T(tp[0]), Y: T(sd[1] * 0.75), Z: T(tp[2] + sz / 2 - H * 0.05) }, size: { X: T(sx), Y: T(B * 0.12), Z: T(sz) }, taperX: 0.7, taperY: 0.8, layer: "Structure" });
+      const t = rr(0.25, 0.45), sz = H * rr(0.25, 0.45);
+      PS("block", seat(t, rr(55, 75), sunk(sz)), { name: "Island", size: { X: T(L * rr(0.08, 0.12)), Y: T(B * 0.12), Z: T(sz) }, taperX: 0.7, taperY: 0.8, mirror: true, conform: true, layer: "Structure" });
     }
     if (chance(A.dorsalFin)) {
-      const t = rr(0.04, 0.16), tp = at(t, "top");
-      P("fin", { name: "Dorsal fin", pos: { X: T(tp[0]), Y: 0, Z: T(tp[2] + H * 0.3) }, size: { X: T(L * rr(0.1, 0.16)), Y: T(16 * k), Z: T(H * rr(0.5, 0.8)) }, sweep: T(-L * rr(0.03, 0.07)) });
+      const t = rr(0.04, 0.16), fz = H * rr(0.4, 0.7);
+      PS("fin", seat(t, 90, sunk(fz)), { name: "Dorsal fin", size: { X: T(L * rr(0.1, 0.16)), Y: T(16 * k), Z: T(fz) }, sweep: T(-L * rr(0.03, 0.07)), conform: true });
     }
     if (chance(A.sideFins)) {
-      const t = rr(0.04, 0.2), sd = at(t, "side");
-      P("curvedFin", { name: "Side fin", pos: { X: T(sd[0]), Y: T(sd[1] + H * 0.3), Z: T(sd[2]) }, rot: { Pitch: 0, Yaw: 0, Roll: T(rr(60, 100)) }, size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(H * rr(0.5, 0.8)) }, mirror: true });
+      const t = rr(0.04, 0.2), fz = H * rr(0.5, 0.8);
+      PS("curvedFin", seat(t, rr(-20, 20), sunk(fz)), { name: "Side fin", size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(fz) }, mirror: true });
     }
     if (chance(A.ring)) {
       const t = rr(0.3, 0.6), sd = at(t, "side");
       P("ring", { name: "Ring", pos: { X: T(sd[0]), Y: 0, Z: T(sd[2]) }, size: { X: T(40 * k), Y: T(sd[1] * 2 * rr(1.3, 1.7)), Z: T(30 * k) }, arc: chance(0.5) ? 360 : 200, segments: 12, layer: "Structure" });
     }
     if (chance(A.containers)) {
-      const n = ri(3, 3 + Math.round(detail * 4)), t0 = rr(0.25, 0.4), t1 = Math.min(0.8, t0 + rr(0.25, 0.4)), sd = at((t0 + t1) / 2, "side");
-      const c = P("box", { name: "Cargo", pos: { X: T(xOf(t1)), Y: T(sd[1]), Z: T(sd[2]) }, size: { X: T(L * (t1 - t0) / n * 0.8), Y: T(70 * k), Z: T(H * 0.4) }, mirror: true, layer: "Detail" });
-      c.array = { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "side", scaleStep: 0, rotStep: 0 };
+      const n = ri(3, 3 + Math.round(detail * 4)), t0 = rr(0.25, 0.4), t1 = Math.min(0.8, t0 + rr(0.25, 0.4)), cz = 70 * k;
+      P("box", { name: "Cargo", pos: { X: T(xOf(t1)), Y: 0, Z: 0 }, size: { X: T(L * (t1 - t0) / n * 0.8), Y: T(H * 0.35), Z: T(cz) }, mirror: true, conform: true, layer: "Detail",
+        array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "side", fit: true, angle: T(rr(-10, 10)), scaleStep: 0, rotStep: 0 } });
     }
-    // greebles: plates along the top, radiators, a ventral keel; more with detail
+    // radiators: a comb of thin fins standing out of the hull
+    // greebles get finer on bigger ships (more of them, smaller), so a capital ship's detail stays in scale
+    const g = clamp(1.5 * Math.sqrt(1320 / L), 0.3, 1);
+    const radiators = (t, n, ang, f = 1) => P("box", { name: "Radiators", pos: { X: xOf(t), Y: 0, Z: 0 }, size: { X: T(8 * k * f), Y: T(H * rr(0.1, 0.2) * f), Z: T(25 * k * rr(0.7, 1.3) * f) }, mirror: true, conform: true, layer: "Greebles",
+      array: { kind: "spine", count: n, from: xOf(t), to: T(Math.max(xOf(0.03), xOf(t) - (n - 1) * 30 * k * f)), surface: "side", fit: true, angle: T(ang), scaleStep: 0, rotStep: 0 } });
+    // plating: thin plates morphed onto the hull along the spine
+    const plating = (name, t0, t1, n, ang, w, off = 0, f = 1) => P("plate", { name, pos: { X: xOf(t1), Y: 0, Z: 0 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(w), Z: T(rr(6, 12) * k * f) }, mirror: ang > -89 && ang < 89 || off !== 0, conform: true, layer: "Greebles",
+      array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "top", fit: true, angle: T(ang), offset: T(off), scaleStep: 0, rotStep: 0 } });
     if (detail > 0.2) {
       const t0 = rr(0.45, 0.6), t1 = Math.min(tMax - 0.1, t0 + rr(0.15, 0.3));
       const n = Math.max(2, Math.round(2 + detail * 4));
-      const p = P("plate", { name: "Armour plates", pos: { X: T(xOf(t1)), Y: 0, Z: T(at(t1, "top")[2]) }, size: { X: T(L * (t1 - t0) / n * 0.85), Y: T(B * 0.3), Z: T(8 * k) }, layer: "Greebles" });
-      if (t1 > t0 + 0.05) p.array = { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "top", scaleStep: 0, rotStep: 0 }; else h.parts.pop();
+      if (t1 > t0 + 0.05) plating("Armour plates", t0, t1, n, 90, at((t0 + t1) / 2, "side")[1] * top * 0.9);
     }
-    if (detail > 0.55 && chance(0.6)) {
-      const t = rr(0.12, 0.3), sd = at(t, "side");
-      P("plate", { name: "Radiators", pos: { X: T(sd[0]), Y: T(sd[1] + 30 * k), Z: T(sd[2]) }, rot: { Pitch: 0, Yaw: 0, Roll: 90 }, size: { X: T(18 * k), Y: T(90 * k), Z: T(4 * k) }, taperX: 1, taperY: 1, mirror: true, layer: "Greebles", array: { kind: "line", count: ri(4, 7), step: { X: T(-36 * k), Y: 0, Z: 0 } } });
-    }
+    if (detail > 0.55 && chance(0.6)) radiators(rr(0.12, 0.3), ri(4, 7), rr(-10, 25));
     if (detail > 0.4 && chance(0.35)) {
-      const t = rr(0.25, 0.5), bt = at(t, "bottom");
-      P("fin", { name: "Keel", pos: { X: T(bt[0]), Y: 0, Z: T(bt[2] - H * 0.15) }, rot: { Pitch: 0, Yaw: 0, Roll: 180 }, size: { X: T(L * rr(0.15, 0.25)), Y: T(20 * k), Z: T(H * rr(0.25, 0.4)) }, taperX: 0.6, sweep: T(L * 0.02), layer: "Detail" });
+      const t = rr(0.25, 0.5), fz = H * rr(0.2, 0.35);
+      PS("fin", seat(t, -90, sunk(fz)), { name: "Keel", size: { X: T(L * rr(0.15, 0.25)), Y: T(20 * k), Z: T(fz) }, taperX: 0.6, sweep: T(L * 0.02), conform: true, layer: "Detail" });
     }
     // --- engines: at the stern (two side by side on wide sterns), and on the nacelles
     const twin = chance(A.twinEngines);
@@ -710,43 +733,73 @@
     const target = budget * (0.15 + 0.65 * detail), tLo = 0.08, tHi = Math.max(tLo + 0.1, tMax - 0.08);
     const greebles = [
       () => { // plates along the top
-        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.25)), n = ri(2, 6), sd = at((t0 + t1) / 2, "side");
-        return P("plate", { name: "Plating", pos: { X: xOf(t1), Y: 0, Z: T(at(t1, "top")[2]) }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(sd[1] * top * rr(0.6, 1.4)), Z: T(rr(6, 12) * k) }, layer: "Greebles", array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "top", scaleStep: 0, rotStep: 0 } });
+        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.25) * g), sd = at((t0 + t1) / 2, "side");
+        return plating("Plating", t0, t1, ri(2, 6), 90, sd[1] * top * rr(0.4, 0.9) * g, chance(0.5 * g) ? 0 : sd[1] * top * rr(0.2, 0.75), g);
       },
       () => { // plates along the side
-        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.25)), n = ri(2, 5);
-        return P("plate", { name: "Side plating", pos: { X: xOf(t1), Y: 0, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 90 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(H * rr(0.2, 0.45)), Z: T(rr(6, 12) * k) }, mirror: true, layer: "Greebles", array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "side", scaleStep: 0, rotStep: 0 } });
+        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.25) * g);
+        return plating("Side plating", t0, t1, ri(2, 5), rr(-35, 45), H * rr(0.15, 0.3) * g, 0, g);
       },
       () => { // a housing on top, off the centreline
-        const t = rr(tLo, tHi), tp = at(t, "top"), sd = at(t, "side"), sz = H * rr(0.08, 0.2);
-        return P("box", { name: "Housing", pos: { X: T(tp[0]), Y: T(sd[1] * top * rr(0.15, 0.5)), Z: T(tp[2] + sz / 2 - sz * 0.25) }, size: { X: T(L * rr(0.03, 0.07)), Y: T(B * rr(0.06, 0.14)), Z: T(sz) }, taperX: tidy(rr(0.7, 1), 2), taperY: tidy(rr(0.7, 1), 2), mirror: true, layer: "Greebles" });
+        const t = rr(tLo, tHi), sd = at(t, "side"), sz = H * rr(0.06, 0.14) * g;
+        return PS("box", seat(t, 90, sunk(sz), null, sd[1] * top * rr(0.1, 0.75)), { name: "Housing", size: { X: T(L * rr(0.03, 0.07) * g), Y: T(B * rr(0.06, 0.14) * g), Z: T(sz) }, taperX: tidy(rr(0.7, 1), 2), taperY: tidy(rr(0.7, 1), 2), mirror: true, conform: true, layer: "Greebles" });
       },
-      () => { // a radiator bank on the side
-        const t = rr(tLo, tHi), sd = at(t, "side");
-        return P("plate", { name: "Radiators", pos: { X: T(sd[0]), Y: T(sd[1] + 20 * k), Z: T(sd[2]) }, rot: { Pitch: 0, Yaw: 0, Roll: 90 }, size: { X: T(18 * k), Y: T(H * rr(0.3, 0.6)), Z: T(4 * k) }, taperX: 1, taperY: 1, mirror: true, layer: "Greebles", array: { kind: "line", count: ri(3, 7), step: { X: T(-36 * k), Y: 0, Z: 0 } } });
+      () => radiators(rr(tLo, tHi), ri(3, 7), rr(-30, 40), g), // a radiator bank on the side
+      () => { // an antenna mast (now and then)
+        if (R() < 0.5) return null;
+        const t = rr(tLo, tHi), sd = at(t, "side"), hgt = H * rr(0.12, 0.3) * g;
+        return PS("cylinder", seat(t, 90, hgt / 2 - 5 * k * g, { Pitch: 90, Yaw: 0, Roll: 0 }, chance(0.5) ? 0 : sd[1] * top * rr(0.2, 0.6)), { name: "Antenna", size: { X: T(hgt), Y: T(10 * k * g), Z: T(10 * k * g) }, radius2: 0.5, segments: 4, layer: "Greebles" });
       },
-      () => { // an antenna mast
-        const t = rr(tLo, tHi), tp = at(t, "top"), hgt = H * rr(0.3, 0.7);
-        return P("cylinder", { name: "Antenna", pos: { X: T(tp[0]), Y: 0, Z: T(tp[2] + hgt / 2) }, rot: { Pitch: 90, Yaw: 0, Roll: 0 }, size: { X: T(hgt), Y: T(10 * k), Z: T(10 * k) }, radius2: 0.4, segments: 4, layer: "Greebles" });
-      },
-      () => { // tanks along the side
-        const t = rr(tLo, tHi), sd = at(t, "side"), d = H * rr(0.15, 0.3);
-        return P("cylinder", { name: "Tank", pos: { X: T(sd[0]), Y: T(sd[1] + d * 0.3), Z: T(sd[2] - H * rr(0, 0.2)) }, size: { X: T(L * rr(0.06, 0.12)), Y: T(d), Z: T(d) }, radius2: 1, segments: 6, mirror: true, layer: "Greebles" });
+      () => { // a tank half sunk into the side
+        const t = rr(tLo, tHi), d = H * rr(0.12, 0.25) * g;
+        return PS("cylinder", seat(t, rr(-40, 30), d * 0.25), { name: "Tank", size: { X: T(L * rr(0.06, 0.12) * g), Y: T(d), Z: T(d) }, radius2: 1, segments: 6, mirror: true, layer: "Greebles" });
       },
       () => { // plating underneath
-        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.2)), n = ri(2, 4), sd = at((t0 + t1) / 2, "side");
-        return P("plate", { name: "Belly plating", pos: { X: xOf(t1), Y: 0, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 180 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(sd[1] * bottom * rr(0.5, 1.2)), Z: T(rr(6, 12) * k) }, layer: "Greebles", array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "bottom", scaleStep: 0, rotStep: 0 } });
+        const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.2) * g), sd = at((t0 + t1) / 2, "side");
+        return plating("Belly plating", t0, t1, ri(2, 4), -90, sd[1] * bottom * rr(0.4, 0.9) * g, chance(0.5 * g) ? 0 : sd[1] * bottom * rr(0.2, 0.7), g);
       },
     ];
+    // greebles keep clear of each other: each is sphere cast against the parts already placed, and one that would cut
+    // into them is dropped (the fill then tries another spot)
+    const placed = [];
+    const clear = (p) => {
+      let us = unitsOf(h, [["part", p, partFaces(p, h)]]);
+      const hitCopies = new Set(us.filter((u) => placed.some((w) => w.ref !== p && boxesNear(u, w, 0) && clips(u, w))).map((u) => u.copy));
+      if (!hitCopies.size) { placed.push(...us); return true; }
+      // a run along the spine keeps its longest clear stretch (2 copies at least)
+      const A = p.array;
+      if (!A || A.kind !== "spine" || num(A.count, 1) <= 2) return false;
+      const n = num(A.count, 1);
+      let best = [0, -1];
+      for (let i = 0, start = 0; i <= n; i++) {
+        if (i === n || hitCopies.has(i)) { if (i - start > best[1] - best[0] + 1) best = [start, i - 1]; start = i + 1; }
+      }
+      if (best[1] - best[0] + 1 < 2) return false;
+      const x0 = num(A.from), step = (num(A.to) - x0) / (n - 1);
+      A.from = T(x0 + step * best[0]); A.to = T(x0 + step * best[1]); A.count = best[1] - best[0] + 1;
+      p.pos = Object.assign({}, p.pos, { X: A.from });
+      us = unitsOf(h, [["part", p, partFaces(p, h)]]);
+      if (us.some((u) => placed.some((w) => w.ref !== p && boxesNear(u, w, 0) && clips(u, w)))) return false;
+      placed.push(...us);
+      return true;
+    };
+    for (const p of h.parts.slice()) if (!clear(p) && p.layer === "Greebles") { h.parts.splice(h.parts.indexOf(p), 1); }
     let count = tris();
-    for (let tries = 0, misses = 0; tries < 200 && misses < 4 && count < target; tries++) {
-      const p = greebles[Math.floor(R() * greebles.length)](), add = triOf(partFaces(p, h));
-      if (count + add > target) { h.parts.pop(); misses++; } else count += add;
+    for (let tries = 0, misses = 0, blocked = 0; tries < 900 && misses < 6 && blocked < 200 && count < target; tries++) {
+      const p = greebles[Math.floor(R() * greebles.length)]();
+      if (!p) continue;
+      if (count + triOf(partFaces(p, h)) > target) { h.parts.pop(); misses++; }
+      else if (!clear(p)) { h.parts.pop(); blocked++; }
+      else count += triOf(partFaces(p, h));
     }
+    // what still floats is moved onto the hull (or goes); what still clips (a bridge sunk into its superstructure) is
+    // merged and sanded
+    if (opts.tidy !== false) { const r = tidyParts(h, { maxParts: 6, maxTris: 2500 }); if (r.merged.length || r.moved.length || r.deleted.length) h.generated.tidied = { merged: r.merged.length, moved: r.moved.length, deleted: r.deleted.length }; }
     for (const layer of ["Greebles", "Detail"]) {
       while (tris() > budget && h.parts.some((p) => p.layer === layer)) { const i = h.parts.map((p) => p.layer).lastIndexOf(layer); h.parts.splice(i, 1); }
     }
     while (tris() > budget && h.sides > 6) h.sides -= 2;
+    pruneMeshes(h);
     return h;
   }
   const uniqueIn = (names, base) => { const t = new Set(names); let n = base, i = 2; while (t.has(n)) n = base + " " + i++; return n; };
@@ -876,8 +929,10 @@
     return ringShell([ringAt(a), ringAt(b)], false, "st");
   }
   // Copies of a part from its array: { kind: line | ring | spine, count, step: {X,Y,Z} (line), axisZ (ring centre's Z),
-  // from / to (spine: X range), surface (spine: top | side | bottom), rotStep (degrees per copy), scaleStep (per copy) }
-  function arrayCopies(part, hull) {
+  // from / to (spine: X range), surface (spine: top | side | bottom), fit (spine: ray cast onto the real surface and
+  // turn each copy to face out of it), angle (fit: degrees round the spine, 90 top, 0 starboard, -90 bottom; default
+  // from surface), offset (fit: cm sideways, as castAt), rotStep (degrees per copy), scaleStep (per copy) }
+  function arrayCopies(part, hull, ctx) {
     const A = part.array;
     if (!A || num(A.count, 1) <= 1) return [Object.assign({}, part, { copy: 0 })];
     const n = clamp(Math.round(num(A.count, 1)), 1, 64);
@@ -896,6 +951,12 @@
       } else if (A.kind === "spine" && hull) {
         const x0 = num(A.from, base[0]), x1 = num(A.to, base[0] - 400);
         const x = n === 1 ? x0 : x0 + ((x1 - x0) * i) / (n - 1);
+        if (A.fit) {
+          const ang = A.angle !== undefined ? num(A.angle) : { top: 90, side: 0, bottom: -90 }[A.surface || "top"];
+          const zs = num(c.size?.Z, 0), seat = seatAt(hull, ctx || surfaceCtx(hull), x, ang, zs / 2 - Math.min(0.1 * zs, 5), Object.assign({}, c.rot, { Yaw: num(c.rot?.Yaw) + num(A.rotStep) * i }), num(A.offset));
+          if (seat) { c.pos = seat.pos; c.rot = seat.rot; out.push(c); }
+          continue; // no surface there (past the bow or stern): no copy, rather than one in mid-air
+        }
         const at = surfaceAt(hull, x, A.surface || "top");
         const sf = A.surface || "top";
         c.pos = sf === "side" ? { X: x, Y: at[1] + num(c.size?.Y, 0) / 2, Z: at[2] } : { X: x, Y: base[1], Z: at[2] + (sf === "bottom" ? -1 : 1) * num(c.size?.Z, 0) / 2 };
@@ -943,11 +1004,13 @@
   }
   // A part's faces in game space (each copy of its array, and the mirror of each when mirrored). The overall style
   // scales apply (scale: the hull, for styleScalePoint).
-  function partFaces(part, hull) {
+  function partFaces(part, hull, ctx) {
     const out = [];
     const S = hull ? styleOf(hull) : STYLE_NEUTRAL;
     const scalePt = (p) => (hull ? styleScalePoint(hull, p) : p);
-    for (const c of arrayCopies(part, hull)) {
+    const fits = hull && (part.conform || (part.array && part.array.fit));
+    if (fits && !ctx) ctx = surfaceCtx(hull);
+    for (const c of arrayCopies(part, hull, ctx)) {
       let faces;
       if (c.kind === "strut") {
         const cs = Object.assign({}, c, {
@@ -960,7 +1023,8 @@
         if (c.kind === "ring") sized.size = { X: num(c.size?.X, 40) * S.length, Y: num(c.size?.Y, 300) * Math.min(S.beam, S.height), Z: num(c.size?.Z, 30) * Math.min(S.beam, S.height) };
         const R = Axes.rotatorToMatrix(c.rot || {});
         const ctr = scalePt([num(c.pos?.X), num(c.pos?.Y), num(c.pos?.Z)]);
-        faces = partLocal(sized, c.kind === "mesh" ? meshOf(hull, c.mesh) : null).map((f) => ({ pts: f.pts.map((p) => add(ctr, matApply(R, p))), key: f.key }));
+        if (c.conform && ctx && BOXY.includes(c.kind)) faces = conformFaces(sized, R, ctr, ctx);
+        else faces = partLocal(sized, c.kind === "mesh" ? meshOf(hull, c.mesh) : null).map((f) => ({ pts: f.pts.map((p) => add(ctr, matApply(R, p))), key: f.key }));
       }
       const tagged = (fs, m) => orientShell(fs.map((f) => ({ pts: m ? f.pts.map(mirrorY) : f.pts.slice(), src: "part", part: part.id, layer: part.layer || "Detail", key: `${part.id}#${c.copy}:${f.key}${m ? "m" : ""}`, mirrored: !!m, copy: c.copy })));
       out.push(...tagged(faces, false));
@@ -968,6 +1032,427 @@
       if (part.mirror && off) out.push(...tagged(faces, true));
     }
     return out;
+  }
+
+  // ---------------------------------------------------------------- fitting parts to the hull (ray casts)
+  // The surface parts sit on: the main hull's and the bodies' faces (game space) as a ray casting scene, made when
+  // first asked for and kept (a few) while the hull's shape is the same.
+  const BOXY = ["box", "block", "fin", "sponson", "wedge", "plate"];
+  const surfaceCache = new Map();
+  const surfaceKey = (hull) => JSON.stringify([hull.stations, hull.bodies, hull.style, hull.base, hull.sides, hull.symmetric, hull.followSpine, (hull.meshes || []).map((m) => m.id + ":" + m.V.length)]);
+  function withPoly(f) {
+    if (f.poly) return f;
+    const n = norm(newell(f.pts)), c = centroid(f.pts), fr = frameOf(n);
+    return Object.assign({}, f, { n, c, frame: fr, poly: f.pts.map((p) => to2(fr, c, p)) });
+  }
+  function surfaceCtx(hull) {
+    const key = surfaceKey(hull);
+    let ctx = surfaceCache.get(key);
+    if (ctx) return ctx;
+    const faces = shellFaces(hull).map(withPoly);
+    const scene = makeScene(faces), g = scene[0];
+    const span = g.n ? Math.max(g.mx[0] - g.mn[0], g.mx[1] - g.mn[1], g.mx[2] - g.mn[2]) : 1000;
+    ctx = { scene, frame: styleFrame(hull), reach: 2 * span + 100, cell: Math.max(60, span / 40) };
+    surfaceCache.set(key, ctx);
+    if (surfaceCache.size > 12) surfaceCache.delete(surfaceCache.keys().next().value);
+    return ctx;
+  }
+  // Ray cast onto the hull at designer x, from outside at `ang` degrees round the spine (90 top, 0 starboard, -90
+  // bottom), toward the spine; off (cm) slides the ray sideways (on top: +Y; on the side: -Z). { p, n } in the
+  // designer's space (the style undone), or null if it misses.
+  function castAt(hull, ctx, x, ang, off = 0) {
+    const f = ctx.frame, s = styleOf(hull);
+    const axis = styleScalePoint(hull, [x, 0, surfaceAt(hull, x, "side")[2]], f);
+    const a = ang * D2R, dir = [0, Math.cos(a), Math.sin(a)], side = [0, Math.sin(a) * s.beam, -Math.cos(a) * s.height];
+    // a ray right down a seam can slip between its two triangles: nudge it sideways a little and try again
+    let o, t = Infinity;
+    const out = {};
+    for (const nudge of [0, 0.37, -0.37, 1.9]) {
+      o = add(add(axis, mul(dir, ctx.reach)), mul(side, off + nudge));
+      t = rayHit(ctx.scene, o, mul(dir, -1), 2 * ctx.reach, 0.05, out);
+      if (Number.isFinite(t)) break;
+    }
+    if (!Number.isFinite(t)) return null;
+    const p = sub(o, mul(dir, t));
+    const xd = f.xc + (p[0] - f.xc) / (s.length || 1);
+    return { p: [xd, p[1] / (s.beam || 1), (p[2] - keelShift(hull, xd, f)) / (s.height || 1)], n: norm([out.n[0] * s.length, out.n[1] * s.beam, out.n[2] * s.height]) };
+  }
+  // A frame whose Z is n and whose X follows the ship's X as near as it can (as a library piece is placed).
+  function surfaceFrame(n) {
+    const Z = norm(n);
+    let X = sub([1, 0, 0], mul(Z, Z[0]));
+    if (len(X) < 0.2) X = sub([0, 0, 1], mul(Z, Z[2]));
+    X = norm(X);
+    return matCols(X, cross(Z, X), Z);
+  }
+  // A part seated on the hull at (x, ang): its centre `lift` out along the surface normal, its Z the normal, then
+  // turned by rot (in that frame). { pos, rot, n, p } (designer space), or null.
+  function seatAt(hull, ctx, x, ang, lift = 0, rot = null, off = 0) {
+    const h = castAt(hull, ctx, x, ang, off);
+    if (!h) return null;
+    const c = add(h.p, mul(h.n, lift));
+    return { pos: { X: tidy(c[0], 1), Y: tidy(c[1], 1), Z: tidy(c[2], 1) }, rot: rotatorOf(matMul(surfaceFrame(h.n), Axes.rotatorToMatrix(rot || {}))), n: h.n, p: h.p };
+  }
+  // A box-like part morphed onto the hull: a grid over its base, each point moved along the part's -Z until it meets
+  // the surface (and a little into it), the top following each point so the part keeps its height; a point with no
+  // surface under it stays put. sized: the part with its styled size; R, ctr: its rotation and centre (game space).
+  function conformFaces(sized, R, ctr, ctx) {
+    const sx = num(sized.size?.X, 100) / 2, sy = num(sized.size?.Y, 100) / 2, sz = num(sized.size?.Z, 100) / 2;
+    const tx = num(sized.taperX, 1), ty = num(sized.taperY, 1), sw = num(sized.sweep);
+    const up = [R[0][2], R[1][2], R[2][2]], W = (p) => add(ctr, matApply(R, p));
+    const nx = clamp(Math.ceil((2 * sx) / ctx.cell), 1, 8), ny = clamp(Math.ceil((2 * sy) / ctx.cell), 1, 8);
+    const sink = Math.min(0.2 * 2 * sz, 10), start = 2 * sz + 50, tmax = start + Math.max(4 * sz, 200);
+    const B = [], T = [];
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) {
+      const u = -1 + (2 * i) / nx, v = -1 + (2 * j) / ny;
+      let b = W([u * sx, v * sy, -sz]), t = W([u * sx * tx + sw, v * sy * ty, sz]);
+      const o = add(b, mul(up, start)), d = rayHit(ctx.scene, o, mul(up, -1), tmax, 0.05);
+      if (Number.isFinite(d)) { const nb = sub(o, mul(up, d + sink)), dl = sub(nb, b); b = nb; t = add(t, dl); }
+      B.push(b); T.push(t);
+    }
+    const at = (A, i, j) => A[i * (ny + 1) + j];
+    const faces = [];
+    const q = (pts, k) => { const d = dedupe(pts); if (d.length >= 3 && len(newell(d)) > 1e-6) faces.push({ pts: d, key: "cf:" + k }); };
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      q([at(T, i, j), at(T, i + 1, j), at(T, i + 1, j + 1), at(T, i, j + 1)], `t${i}_${j}`);
+      q([at(B, i, j), at(B, i, j + 1), at(B, i + 1, j + 1), at(B, i + 1, j)], `b${i}_${j}`);
+    }
+    for (let i = 0; i < nx; i++) {
+      q([at(B, i, 0), at(B, i + 1, 0), at(T, i + 1, 0), at(T, i, 0)], `s${i}`);
+      q([at(B, i, ny), at(T, i, ny), at(T, i + 1, ny), at(B, i + 1, ny)], `n${i}`);
+    }
+    for (let j = 0; j < ny; j++) {
+      q([at(B, 0, j), at(T, 0, j), at(T, 0, j + 1), at(B, 0, j + 1)], `w${j}`);
+      q([at(B, nx, j), at(B, nx, j + 1), at(T, nx, j + 1), at(T, nx, j)], `e${j}`);
+    }
+    return faces;
+  }
+
+  // ---------------------------------------------------------------- tidying parts: clipping (merge and sand), floating
+  // A face as triangles (a non-planar face, such as a conformed part's, split along its own triangulation).
+  function faceTris(pts) {
+    if (pts.length === 3) return [pts];
+    const n = norm(newell(pts)), fr = frameOf(n), c = pts[0];
+    const p2 = pts.map((p) => to2(fr, c, p));
+    return triangulate(p2).map((t) => [pts[t[0]], pts[t[1]], pts[t[2]]]);
+  }
+  // The style undone: a point from the styled (game) space back into the designer's space.
+  function unstylePoint(hull, p, frame) {
+    const s = styleOf(hull), f = frame || styleFrame(hull);
+    const x = f.xc + (p[0] - f.xc) / (s.length || 1);
+    return [x, p[1] / (s.beam || 1), (p[2] - keelShift(hull, x, f)) / (s.height || 1)];
+  }
+
+  // Constructive solid geometry by BSP trees (after csg.js, Evan Wallace, MIT): the union of closed, outward
+  // shells. Polygons are { v: [points], n, w } (plane n.x = w).
+  const CSG_EPS = 1e-3;
+  function csgPoly(v) { const n = norm(newell(v)); return { v, n, w: dot(n, v[0]) }; }
+  const csgFlip = (p) => ({ v: p.v.slice().reverse(), n: mul(p.n, -1), w: -p.w });
+  function csgSplit(pl, poly, cf, cb, f, b) {
+    const types = [], T = { C: 0, F: 1, B: 2, S: 3 };
+    let pt = 0;
+    for (const v of poly.v) { const t = dot(pl.n, v) - pl.w, ty = t < -CSG_EPS ? T.B : t > CSG_EPS ? T.F : T.C; pt |= ty; types.push(ty); }
+    if (pt === T.C) (dot(pl.n, poly.n) > 0 ? cf : cb).push(poly);
+    else if (pt === T.F) f.push(poly);
+    else if (pt === T.B) b.push(poly);
+    else {
+      const fv = [], bv = [];
+      for (let i = 0; i < poly.v.length; i++) {
+        const j = (i + 1) % poly.v.length, ti = types[i], tj = types[j], vi = poly.v[i], vj = poly.v[j];
+        if (ti !== T.B) fv.push(vi);
+        if (ti !== T.F) bv.push(vi);
+        if ((ti | tj) === T.S) {
+          const t = (pl.w - dot(pl.n, vi)) / dot(pl.n, sub(vj, vi)), m = add(vi, mul(sub(vj, vi), t));
+          fv.push(m); bv.push(m);
+        }
+      }
+      if (fv.length >= 3) f.push({ v: fv, n: poly.n, w: poly.w });
+      if (bv.length >= 3) b.push({ v: bv, n: poly.n, w: poly.w });
+    }
+  }
+  function csgNode(polys) { const nd = { plane: null, front: null, back: null, polys: [] }; if (polys && polys.length) csgBuild(nd, polys); return nd; }
+  function csgBuild(nd, polys) {
+    // iterative, so a big part can't run the stack out
+    const work = [[nd, polys]];
+    while (work.length) {
+      const [node, ps] = work.pop();
+      if (!ps.length) continue;
+      if (!node.plane) node.plane = { n: ps[0].n, w: ps[0].w };
+      const f = [], b = [];
+      for (const p of ps) csgSplit(node.plane, p, node.polys, node.polys, f, b);
+      if (f.length) { node.front = node.front || { plane: null, front: null, back: null, polys: [] }; work.push([node.front, f]); }
+      if (b.length) { node.back = node.back || { plane: null, front: null, back: null, polys: [] }; work.push([node.back, b]); }
+    }
+  }
+  function csgInvert(nd) {
+    const st = [nd];
+    while (st.length) {
+      const x = st.pop();
+      x.polys = x.polys.map(csgFlip);
+      if (x.plane) x.plane = { n: mul(x.plane.n, -1), w: -x.plane.w };
+      const t = x.front; x.front = x.back; x.back = t;
+      if (x.front) st.push(x.front); if (x.back) st.push(x.back);
+    }
+  }
+  function csgClipPolys(nd, polys) {
+    // the polygons outside the solid nd bounds (front of every plane on the way down)
+    const out = [], st = [[nd, polys]];
+    while (st.length) {
+      const [x, ps] = st.pop();
+      if (!x.plane) { out.push(...ps); continue; }
+      const f = [], b = [];
+      for (const p of ps) csgSplit(x.plane, p, f, b, f, b);
+      if (x.front) st.push([x.front, f]); else out.push(...f);
+      if (x.back) st.push([x.back, b]); // no back node: inside, dropped
+    }
+    return out;
+  }
+  function csgClipTo(nd, other) { const st = [nd]; while (st.length) { const x = st.pop(); x.polys = csgClipPolys(other, x.polys); if (x.front) st.push(x.front); if (x.back) st.push(x.back); } }
+  function csgAll(nd) { const out = [], st = [nd]; while (st.length) { const x = st.pop(); out.push(...x.polys); if (x.front) st.push(x.front); if (x.back) st.push(x.back); } return out; }
+  // The union of shells (each a list of triangles), as triangles.
+  function csgUnion(shells) {
+    let acc = null;
+    for (const tris of shells) {
+      const polys = tris.map((t) => csgPoly(t)).filter((p) => Number.isFinite(p.w));
+      if (!acc) { acc = polys; continue; }
+      const a = csgNode(acc), b = csgNode(polys);
+      csgClipTo(a, b); csgClipTo(b, a); csgInvert(b); csgClipTo(b, a); csgInvert(b);
+      const all = csgAll(a).concat(csgAll(b));
+      acc = all;
+    }
+    const out = [];
+    for (const p of acc || []) for (let i = 1; i + 1 < p.v.length; i++) out.push([p.v[0], p.v[i], p.v[i + 1]]);
+    return out;
+  }
+  // Sand a triangle soup: weld points (q cm), close the cracks where a point sits on another triangle's edge
+  // (T-junctions), drop slivers; meshFromTris then merges flat neighbours into clean polygons.
+  function sandTris(tris, q = 0.05) {
+    const V = [], map = new Map(), key = (p) => Math.round(p[0] / q) + "," + Math.round(p[1] / q) + "," + Math.round(p[2] / q);
+    const id = (p) => { const k = key(p); let i = map.get(k); if (i === undefined) { i = V.length; map.set(k, i); V.push(p); } return i; };
+    let T = tris.map((t) => t.map(id)).filter(([a, b, c]) => a !== b && b !== c && a !== c);
+    // a grid of the points, to find those on an edge
+    const ext = [0, 1, 2].map((k) => V.reduce((m, p) => Math.max(m, p[k]), -Infinity) - V.reduce((m, p) => Math.min(m, p[k]), Infinity));
+    const cell = Math.max(q * 4, Math.cbrt((ext[0] + 1) * (ext[1] + 1) * (ext[2] + 1) / Math.max(1, V.length)) * 2);
+    const grid = new Map(), gk = (x, y, z) => x + "," + y + "," + z;
+    V.forEach((p, i) => { const k = gk(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell)); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+    const onEdge = (a, b) => {
+      const A = V[a], B = V[b], d = sub(B, A), L2 = dot(d, d), out = [];
+      const lo = [0, 1, 2].map((k) => Math.floor((Math.min(A[k], B[k]) - q) / cell)), hi = [0, 1, 2].map((k) => Math.floor((Math.max(A[k], B[k]) + q) / cell));
+      if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) > 4096) return out;
+      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) for (const i of grid.get(gk(x, y, z)) || []) {
+        if (i === a || i === b) continue;
+        const t = dot(sub(V[i], A), d) / L2;
+        if (t <= 1e-6 || t >= 1 - 1e-6) continue;
+        if (len(sub(V[i], add(A, mul(d, t)))) < q) out.push([t, i]);
+      }
+      return out.sort((u, w) => u[0] - w[0]).map((u) => u[1]);
+    };
+    const out = [];
+    for (const [a, b, c] of T) {
+      const ring = [a, ...onEdge(a, b), b, ...onEdge(b, c), c, ...onEdge(c, a)];
+      if (ring.length === 3) { out.push([a, b, c]); continue; }
+      // a fan from a corner that isn't on a split edge would leave slivers; ear-clip the ring in its own plane
+      const n = norm(cross(sub(V[b], V[a]), sub(V[c], V[a]))), fr = frameOf(n);
+      for (const t of triangulate(ring.map((i) => to2(fr, V[a], V[i])))) out.push([ring[t[0]], ring[t[1]], ring[t[2]]]);
+    }
+    const P = [], F = [];
+    V.forEach((p) => P.push(p[0], p[1], p[2]));
+    for (const t of out) F.push(...t);
+    return { P, F };
+  }
+
+  // Units: each part's (and body's) copies, one shell each, in the styled space: { kind: part | body, ref, copy,
+  // mirrored, tris, mn, mx, pts, g (ray casting group) }
+  function unitsOf(hull, faceSets) {
+    const units = [];
+    for (const [kind, ref, faces] of faceSets) {
+      const by = new Map();
+      for (const f of faces) {
+        const k = (f.copy || 0) + (f.mirrored ? "m" : "");
+        if (!by.has(k)) by.set(k, { kind, ref, copy: f.copy || 0, mirrored: !!f.mirrored, faces: [] });
+        by.get(k).faces.push(f.pts);
+      }
+      for (const u of by.values()) {
+        u.tris = u.faces.flatMap(faceTris);
+        u.pts = []; const seen = new Set();
+        for (const f of u.faces) for (const p of f) { const k = p.map((v) => Math.round(v * 100)).join(","); if (!seen.has(k)) { seen.add(k); u.pts.push(p); } }
+        u.g = toGroup(u.tris); u.mn = u.g.mn; u.mx = u.g.mx;
+        if (u.g.n > 48) u.g.bvh = buildBVH(u.g.flat, u.g.n);
+        u.size = Math.max(u.mx[0] - u.mn[0], u.mx[1] - u.mn[1], u.mx[2] - u.mn[2]);
+        u.c = [0, 1, 2].map((a) => (u.mn[a] + u.mx[a]) / 2);
+        units.push(u);
+      }
+    }
+    return units;
+  }
+  const boxesNear = (a, b, pad) => a.mn[0] <= b.mx[0] + pad && b.mn[0] <= a.mx[0] + pad && a.mn[1] <= b.mx[1] + pad && b.mn[1] <= a.mx[1] + pad && a.mn[2] <= b.mx[2] + pad && b.mn[2] <= a.mx[2] + pad;
+  // Do two shells cut into each other? An edge of one through a face of the other, or one wholly inside the other.
+  // Faces that only touch (flush) don't count.
+  function clips(a, b) {
+    if (!boxesNear(a, b, 0)) return false;
+    const edgeThrough = (u, w) => {
+      for (const t of u.tris) for (let e = 0; e < 3; e++) {
+        const p = t[e], q = t[(e + 1) % 3], d = sub(q, p), L = len(d);
+        if (L < 1e-6) continue;
+        const dn = mul(d, 1 / L);
+        const t0 = rayHit([w.g], p, dn, L - CSG_EPS, CSG_EPS);
+        if (Number.isFinite(t0)) return true;
+      }
+      return false;
+    };
+    if (edgeThrough(a, b) || edgeThrough(b, a)) return true;
+    return inside([b.g], a.c) && a.pts.every((p) => inside([b.g], p)) || inside([a.g], b.c) && b.pts.every((p) => inside([a.g], p));
+  }
+  // The sphere cast: from each point of a shell, short rays every way (r long). Does any reach the other shell(s)?
+  const SPHERE = (() => { const d = []; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) if (x || y || z) d.push(norm([x, y, z])); return d; })();
+  function sphereTouches(u, groups, r) {
+    for (const p of u.pts) for (const d of SPHERE) if (Number.isFinite(rayHit(groups, p, d, r, 0))) return true;
+    return false;
+  }
+
+  // Tidy a hull's parts (and bodies): those that float (touch neither the main hull nor anything that does) are moved
+  // onto the hull, or deleted when nothing is under them; parts that clip into each other are merged into one solid
+  // (their union) and sanded (welded, cracks closed, flat pieces joined) into a model part. opts: { merge (default
+  // true), floating: "move" | "delete" | "keep" (default "move"), only: part ids to look at (default all), maxParts
+  // (8) and maxTris (3000): bigger clusters aren't merged }. A union is kept only if it's closed and not much
+  // heavier than its parts. Returns { moved, deleted: [names], merged, skipped: [[names]] } and changes the hull.
+  function tidyParts(hull, opts = {}) {
+    const report = { moved: [], deleted: [], merged: [], skipped: [] };
+    const merge = opts.merge !== false, floating = opts.floating || "move";
+    const maxParts = num(opts.maxParts, 8), maxTris = num(opts.maxTris, 3000);
+    const only = opts.only ? new Set(opts.only) : null;
+    const S = styleOf(hull), f = styleFrame(hull);
+    const mainFaces = () => (baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" }));
+    const mainG = () => { const g = toGroup(mainFaces().flatMap((x) => faceTris(x.pts))); g.bvh = buildBVH(g.flat, g.n); return g; };
+    const span = () => { const g = mainG(); return Math.max(g.mx[0] - g.mn[0], 1); };
+    const partUnits = () => unitsOf(hull, hull.parts.map((p) => ["part", p, partFaces(p, hull)]));
+    const bodyUnits = () => unitsOf(hull, (hull.bodies || []).map((b) => ["body", b, bodyFaces(b, hull)]));
+    const pad = (u) => Math.max(2, Math.min(0.02 * u.size, 10));
+    // a part's array, baked into one part per copy (each copy's own place and turn)
+    const bake = (p) => {
+      if (!p.array || num(p.array.count, 1) <= 1) return [p];
+      const i = hull.parts.indexOf(p), copies = arrayCopies(p, hull).map((c, k) => {
+        const q = clone(c); delete q.copy; delete q.array; q.id = newId("pt"); q.name = `${p.name} ${k + 1}`; if (q.conform === undefined) delete q.conform; return q;
+      });
+      hull.parts.splice(i, 1, ...copies);
+      return copies;
+    };
+    // move a part or body by d (styled space)
+    const shift = (kind, ref, d) => {
+      const mv = (P) => { const w = styleScalePoint(hull, [num(P.X), num(P.Y), num(P.Z)], f), q = unstylePoint(hull, add(w, d), f); return { X: tidy(q[0], 1), Y: tidy(q[1], 1), Z: tidy(q[2], 1) }; };
+      if (kind === "part" && ref.kind === "strut") { ref.from = mv(ref.from); ref.to = mv(ref.to); }
+      else ref.pos = mv(ref.pos);
+    };
+    const remove = (kind, ref) => {
+      if (kind === "part") hull.parts = hull.parts.filter((x) => x !== ref);
+      else { hull.bodies = hull.bodies.filter((x) => x !== ref); hull.engines = (hull.engines || []).filter((e) => e.body !== ref.id); }
+    };
+    const mine = (u) => u.kind === "body" || !only || only.has(u.ref.id);
+
+    // --- floating: attached = touching the main hull, or touching something attached (a sphere cast of pad cm)
+    if (floating !== "keep") {
+      for (let pass = 0; pass < 2; pass++) {
+        const root = mainG(), units = bodyUnits().concat(partUnits());
+        const att = units.map((u) => sphereTouches(u, [root], pad(u)) || u.pts.some((p) => inside([root], p)));
+        for (let changed = true; changed;) {
+          changed = false;
+          units.forEach((u, i) => {
+            if (att[i]) return;
+            if (units.some((w, j) => att[j] && boxesNear(u, w, pad(u)) && (sphereTouches(u, [w.g], pad(u)) || clips(u, w)))) { att[i] = changed = true; }
+          });
+        }
+        const loose = units.filter((u, i) => !att[i] && !u.mirrored && mine(u));
+        if (!loose.length) break;
+        // a loose copy of an array: bake the array, then look again
+        const arrays = [...new Set(loose.filter((u) => u.kind === "part" && u.ref.array && num(u.ref.array.count, 1) > 1).map((u) => u.ref))];
+        if (arrays.length && pass === 0) { arrays.forEach(bake); continue; }
+        const L = span(), attached = units.filter((u, i) => att[i]).map((u) => u.g);
+        for (const u of loose) {
+          if (u.kind === "part" && u.ref.array && num(u.ref.array.count, 1) > 1) continue;
+          const name = u.ref.name || u.kind;
+          let moved = false;
+          if (floating === "move") {
+            // toward the spine (at its x, kept within the hull's length), from every point; the nearest hit wins
+            const xs = root.mn[0], xe = root.mx[0], x = clamp(u.c[0], xs + 0.02 * L, xe - 0.02 * L);
+            const axis = styleScalePoint(hull, [unstylePoint(hull, [x, 0, 0], f)[0], 0, surfaceAt(hull, unstylePoint(hull, [x, 0, 0], f)[0], "side")[2]], f);
+            const d = norm(sub(axis, u.c));
+            let t = Infinity;
+            for (const p of u.pts) t = Math.min(t, rayHit([root, ...attached], p, d, 0.25 * L, 0));
+            if (Number.isFinite(t) && len(d) > 0.5) {
+              const sink = Math.min(0.1 * u.size, 5);
+              shift(u.kind, u.ref, mul(d, t + sink));
+              report.moved.push(name); moved = true;
+            }
+          }
+          if (!moved) { remove(u.kind, u.ref); report.deleted.push(name); }
+        }
+        break;
+      }
+    }
+
+    // --- clipping: parts cutting into each other merge into one solid
+    if (merge) {
+      for (let pass = 0; pass < 2; pass++) {
+        const units = partUnits().filter(mine);
+        const parent = units.map((_, i) => i), find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+        let any = false;
+        for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+          const a = units[i], b = units[j];
+          if (a.ref === b.ref && a.copy === b.copy) continue; // a part and its own mirror
+          if (find(i) === find(j) || !boxesNear(a, b, 0)) continue;
+          if (clips(a, b)) { parent[find(i)] = find(j); any = true; }
+        }
+        if (!any) break;
+        const comps = new Map();
+        units.forEach((u, i) => { const r = find(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(u); });
+        const groups = [...comps.values()].filter((g) => g.length > 1);
+        // arrays caught up in a merge are baked first, then everything is looked at again
+        const arrays = [...new Set(groups.flat().filter((u) => u.ref.array && num(u.ref.array.count, 1) > 1).map((u) => u.ref))];
+        if (arrays.length && pass === 0) { arrays.forEach(bake); continue; }
+        // part sets: a merge takes whole parts (their mirrors too)
+        const sets = [];
+        const setOf = new Map();
+        for (const g of groups) {
+          let target = null;
+          for (const u of g) if (setOf.has(u.ref)) target = setOf.get(u.ref);
+          if (!target) { target = new Set(); sets.push(target); }
+          for (const u of g) { if (setOf.has(u.ref) && setOf.get(u.ref) !== target) { const old = setOf.get(u.ref); for (const r of old) { target.add(r); setOf.set(r, target); } old.clear(); } target.add(u.ref); setOf.set(u.ref, target); }
+        }
+        const all = partUnits();
+        for (const set of sets) {
+          if (set.size < 2) continue;
+          const parts = [...set].filter((p) => !(p.array && num(p.array.count, 1) > 1));
+          if (parts.length < 2) continue;
+          const us = all.filter((u) => set.has(u.ref));
+          // a cluster too big to merge well is left as it is (and reported)
+          if (parts.length > maxParts || us.reduce((n, u) => n + u.tris.length, 0) > maxTris) { report.skipped.push(parts.map((p) => p.name)); continue; }
+          // one side only (mirrored) when every part is mirrored and the originals keep to one side of the centreline
+          const orig = us.filter((u) => !u.mirrored);
+          const side = (u) => (u.mn[1] > 1e-3 ? 1 : u.mx[1] < -1e-3 ? -1 : 0);
+          const oneSide = parts.every((p) => p.mirror) && orig.every((u) => side(u) !== 0 && side(u) === side(orig[0])) && us.some((u) => u.mirrored);
+          const use = oneSide ? orig : us;
+          const tris = csgUnion(use.map((u) => u.tris));
+          if (!tris.length) continue;
+          const inTris = use.reduce((n, u) => n + u.tris.length, 0);
+          const sanded = sandTris(tris.map((t) => t.map((p) => unstylePoint(hull, p, f))));
+          const built = meshFromTris(`Merged ${parts[0].name}`, sanded.P, sanded.F, { keepStraight: true });
+          // a union that comes out much heavier than its parts (many slivers) isn't worth it
+          if (!built || built.mesh.open || built.mesh.faces.reduce((n, fc) => n + fc.length - 2, 0) > inTris * 1.5 + 24) { report.skipped.push(parts.map((p) => p.name)); continue; }
+          // the model is in the designer's space; its part's size carries the style's scales back out
+          const m = built.mesh, rank = { Structure: 0, Detail: 1, Greebles: 2 };
+          const layer = parts.map((p) => p.layer || "Detail").sort((a, b) => (rank[a] ?? 1) - (rank[b] ?? 1))[0];
+          hull.meshes = hull.meshes || [];
+          hull.meshes.push(m);
+          const np = newMeshPart(m, built.centre, { name: uniqueIn(hull.parts.filter((p) => !set.has(p)).map((p) => p.name), `Merged ${parts[0].name}`), layer, mirror: oneSide, group: parts[0].group || "" });
+          const at = Math.min(...parts.map((p) => hull.parts.indexOf(p)));
+          hull.parts = hull.parts.filter((p) => !set.has(p));
+          hull.parts.splice(Math.min(at, hull.parts.length), 0, np);
+          report.merged.push(parts.map((p) => p.name));
+        }
+        break;
+      }
+    }
+    return report;
   }
 
   // ---------------------------------------------------------------- bodies
@@ -1046,12 +1531,18 @@
   const engineSocket = (hull) => engineSockets(hull)[0] || null;
 
   // Every face of the blockout before sockets are cut, with its plane: n (unit), frame, 2D outline, flatness.
-  function buildFaces(hull) {
+  // The main hull's and the bodies' faces (what parts sit on).
+  function shellFaces(hull) {
     const S = styleOf(hull);
     const faces = baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" });
     for (const f of faces) f.layer = "Structure";
     for (const b of hull.bodies || []) faces.push(...bodyFaces(b, hull));
-    for (const p of hull.parts) faces.push(...partFaces(p, hull));
+    return faces;
+  }
+  function buildFaces(hull) {
+    const faces = shellFaces(hull);
+    const ctx = hull.parts.some((p) => p.conform || (p.array && p.array.fit)) ? surfaceCtx(hull) : null;
+    for (const p of hull.parts) faces.push(...partFaces(p, hull, ctx));
     faces.forEach((f, i) => {
       f.index = i;
       const nn = newell(f.pts);
@@ -1301,7 +1792,67 @@
   // Triangles (game cm) into a model: points welded (0.01 cm), degenerate triangles dropped, turned out if the whole is
   // inside out, open edges counted, and flat neighbouring triangles merged into polygons (so a flat panel is one face a
   // socket can be cut into, as on a lofted hull). Returns { mesh, centre } (centre: where the model's box centre was).
-  function meshFromTris(name, P, F) {
+  // Sanding the flat regions of a welded solid (meshFromTris with keepStraight): each region's outlines (an outer
+  // one and any holes, where another solid stood on it), the points where every outline through them runs straight
+  // dropped (from all at once, so neighbours stay matched), then each region as one polygon or, with holes, as few
+  // triangles as its outlines need.
+  function sandGroups(V, T, tn, groups, dir, ekey, faces) {
+    const regions = [];
+    for (const list of groups) {
+      const inG = new Set(list), next = new Map();
+      let bad = false;
+      for (const i of list) {
+        const t = T[i];
+        for (let e = 0; e < 3; e++) {
+          const a = t[e], b = t[(e + 1) % 3], tw = dir.get(ekey(b, a));
+          if (tw !== undefined && inG.has(tw)) continue;
+          if (next.has(a)) bad = true;
+          next.set(a, b);
+        }
+      }
+      const loops = [];
+      if (!bad) {
+        const left = new Set(next.keys());
+        while (left.size && !bad) {
+          const s0 = left.values().next().value, loop = [s0];
+          left.delete(s0);
+          for (let v = next.get(s0), guard = 0; v !== s0; v = next.get(v), guard++) {
+            if (v === undefined || !left.has(v) || guard > next.size) { bad = true; break; }
+            loop.push(v); left.delete(v);
+          }
+          loops.push(loop);
+        }
+      }
+      regions.push({ list, loops: bad || !loops.length ? null : loops, n: tn[list[0]] });
+    }
+    // a point stays if any outline (or any region left as raw triangles) turns a corner there
+    const corner = new Set();
+    const straight = (a, b, c) => { const u = sub(V[b], V[a]), w = sub(V[c], V[b]); return dot(u, w) > 0 && len(cross(u, w)) <= 1e-5 * len(u) * len(w); };
+    for (const r of regions) {
+      if (!r.loops) { for (const i of r.list) for (const k of T[i]) corner.add(k); continue; }
+      for (const L of r.loops) L.forEach((k, i) => { if (!straight(L[(i + L.length - 1) % L.length], k, L[(i + 1) % L.length])) corner.add(k); });
+    }
+    for (const r of regions) {
+      if (!r.loops) { for (const i of r.list) faces.push(T[i].slice()); continue; }
+      const loops = r.loops.map((L) => L.filter((k) => corner.has(k))).filter((L) => L.length >= 3);
+      const fr = frameOf(r.n), o0 = V[loops[0] ? loops[0][0] : T[r.list[0]][0]];
+      const L2 = loops.map((L) => L.map((k) => to2(fr, o0, V[k])));
+      const area = r.list.reduce((s2, i) => s2 + len(cross(sub(V[T[i][1]], V[T[i][0]]), sub(V[T[i][2]], V[T[i][0]]))) / 2, 0);
+      let oi = -1, best = 0;
+      L2.forEach((P, i) => { const a = area2(P); if (a > best) { best = a; oi = i; } });
+      const ok = (tris, pts) => Math.abs(tris.reduce((s2, t) => s2 + Math.abs(area2([pts[t[0]], pts[t[1]], pts[t[2]]])), 0) - area) <= Math.max(1e-3, area * 0.005);
+      if (oi >= 0 && loops.length === 1) {
+        const tri = triangulate(L2[0]);
+        if (ok(tri, L2[0])) { faces.push(loops[0]); continue; }
+      } else if (oi >= 0) {
+        const holes = L2.filter((_, i) => i !== oi), ids = loops[oi].concat(...loops.filter((_, i) => i !== oi));
+        const pts = L2[oi].concat(...holes), tri = triangulate(L2[oi], holes);
+        if (ok(tri, pts)) { for (const t of tri) faces.push([ids[t[0]], ids[t[1]], ids[t[2]]]); continue; }
+      }
+      for (const i of r.list) faces.push(T[i].slice());
+    }
+  }
+  function meshFromTris(name, P, F, o = {}) {
     const q = 100, map = new Map(), V = [], remap = new Int32Array(P.length / 3);
     for (let i = 0; i < P.length / 3; i++) {
       const k = Math.round(P[i * 3] * q) + "," + Math.round(P[i * 3 + 1] * q) + "," + Math.round(P[i * 3 + 2] * q);
@@ -1348,7 +1899,8 @@
     }
     const faces = [];
     const asTris = (list) => { for (const i of list) faces.push(T[i].slice()); };
-    for (const list of groups) {
+    if (o.keepStraight) sandGroups(V, T, tn, groups, dir, ekey, faces);
+    else for (const list of groups) {
       if (list.length === 1) { asTris(list); continue; }
       // boundary: a triangle edge whose twin isn't in the group; one simple loop becomes a polygon
       const inG = new Set(list), next = new Map();
@@ -1612,9 +2164,10 @@
     }
     return true;
   }
-  // Nearest hit distance along d (unit) from o, or Infinity. eps skips hits right at the start.
-  function rayHit(groups, o, d, tmax = Infinity, eps = 0.05) {
-    let best = tmax, hit = false;
+  // Nearest hit distance along d (unit) from o, or Infinity. eps skips hits right at the start. out (optional) gets the
+  // hit triangle's unit normal (out.n), facing back along the ray.
+  function rayHit(groups, o, d, tmax = Infinity, eps = 0.05, out = null) {
+    let best = tmax, hit = false, hf = null, hb = 0;
     const test = (f, i) => {
       const b = i * 9;
       const e1x = f[b + 3] - f[b], e1y = f[b + 4] - f[b + 1], e1z = f[b + 5] - f[b + 2];
@@ -1630,7 +2183,7 @@
       const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
       if (v < 0 || u + v > 1) return;
       const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-      if (t > eps && t < best) { best = t; hit = true; }
+      if (t > eps && t < best) { best = t; hit = true; hf = f; hb = b; }
     };
     for (const g of groups) {
       if (!rayBox(o, d, g.mn, g.mx, best)) continue;
@@ -1638,17 +2191,18 @@
       if (g.bvh) {
         const { box, A, B, ix } = g.bvh, ox = o[0], oy = o[1], oz = o[2];
         const ix0 = 1 / d[0], iy0 = 1 / d[1], iz0 = 1 / d[2];
+        // an axis the ray runs along (|d| ~ 0): the node is hit only if the origin is within its slab on that axis
+        const fx = Math.abs(d[0]) < 1e-12, fy = Math.abs(d[1]) < 1e-12, fz = Math.abs(d[2]) < 1e-12;
         const stack = [0];
         while (stack.length) {
           const id = stack.pop(), q = id * 6;
-          // slab test against the node's box (an axis the ray runs along: 1/0 is +-Infinity, and the products sort it)
           let t0 = 1e-6, t1 = best, ta, tb, t;
-          ta = (box[q] - ox) * ix0; tb = (box[q + 3] - ox) * ix0; if (ta > tb) { t = ta; ta = tb; tb = t; }
-          if (ta === ta) t0 = Math.max(t0, ta); if (tb === tb) t1 = Math.min(t1, tb);
-          ta = (box[q + 1] - oy) * iy0; tb = (box[q + 4] - oy) * iy0; if (ta > tb) { t = ta; ta = tb; tb = t; }
-          if (ta === ta) t0 = Math.max(t0, ta); if (tb === tb) t1 = Math.min(t1, tb);
-          ta = (box[q + 2] - oz) * iz0; tb = (box[q + 5] - oz) * iz0; if (ta > tb) { t = ta; ta = tb; tb = t; }
-          if (ta === ta) t0 = Math.max(t0, ta); if (tb === tb) t1 = Math.min(t1, tb);
+          if (fx) { if (ox < box[q] - 1e-6 || ox > box[q + 3] + 1e-6) continue; }
+          else { ta = (box[q] - ox) * ix0; tb = (box[q + 3] - ox) * ix0; if (ta > tb) { t = ta; ta = tb; tb = t; } t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); }
+          if (fy) { if (oy < box[q + 1] - 1e-6 || oy > box[q + 4] + 1e-6) continue; }
+          else { ta = (box[q + 1] - oy) * iy0; tb = (box[q + 4] - oy) * iy0; if (ta > tb) { t = ta; ta = tb; tb = t; } t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); }
+          if (fz) { if (oz < box[q + 2] - 1e-6 || oz > box[q + 5] + 1e-6) continue; }
+          else { ta = (box[q + 2] - oz) * iz0; tb = (box[q + 5] - oz) * iz0; if (ta > tb) { t = ta; ta = tb; tb = t; } t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); }
           if (t0 > t1 + 1e-6) continue;
           const a = A[id];
           if (a < 0) { for (let k = -a - 1; k < B[id]; k++) test(f, ix[k]); }
@@ -1656,23 +2210,12 @@
         }
         continue;
       }
-      for (let i = 0; i < g.n; i++) {
-        const b = i * 9;
-        const e1x = f[b + 3] - f[b], e1y = f[b + 4] - f[b + 1], e1z = f[b + 5] - f[b + 2];
-        const e2x = f[b + 6] - f[b], e2y = f[b + 7] - f[b + 1], e2z = f[b + 8] - f[b + 2];
-        const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
-        const det = e1x * px + e1y * py + e1z * pz;
-        if (Math.abs(det) < 1e-12) continue;
-        const inv = 1 / det;
-        const tx = o[0] - f[b], ty = o[1] - f[b + 1], tz = o[2] - f[b + 2];
-        const u = (tx * px + ty * py + tz * pz) * inv;
-        if (u < 0 || u > 1) continue;
-        const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
-        const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
-        if (v < 0 || u + v > 1) continue;
-        const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-        if (t > eps && t < best) { best = t; hit = true; }
-      }
+      for (let i = 0; i < g.n; i++) test(f, i);
+    }
+    if (hit && out) {
+      const f = hf, b = hb, e1 = [f[b + 3] - f[b], f[b + 4] - f[b + 1], f[b + 5] - f[b + 2]], e2 = [f[b + 6] - f[b], f[b + 7] - f[b + 1], f[b + 8] - f[b + 2]];
+      let n = norm(cross(e1, e2)); if (dot(n, d) > 0) n = mul(n, -1);
+      out.n = n;
     }
     return hit ? best : Infinity;
   }
@@ -2217,6 +2760,7 @@
     CLASSES, TRI_BUDGET, LAYERS, PART_KINDS, STYLE_NEUTRAL, STYLE_RANGE, newBody, newEngine, upgradeHull, styleOf, effectiveStations, styleScalePoint, keelShift,
     spinePitches, bakeStyle, variations, generateHull, ARCHETYPES, CLASS_GEN, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
     parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece,
+    surfaceCtx, castAt, seatAt, conformFaces, shellFaces, BOXY, tidyParts, csgUnion, sandTris, unstylePoint,
     readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, placePiece, pieceFrom, starterPieces, triBudget,
     matMul, matT, matCols, rotatorOf, matApply,
     arcRays, arcCentre, selfSymmetric, candidates, flushFits, solve, heat, buildMesh, build, platformShell,

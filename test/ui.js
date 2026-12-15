@@ -144,16 +144,51 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
     const gh = await page.evaluate(() => { const h = window.HB.P.hulls.find((x) => x.id === window.HB.hullId), b = window.HB.builds.get(h.id); return { n: window.HB.P.hulls.length, cls: h.class, gen: !!h.generated, hp: b.hardpoints.length, arcs: h.arcs.length, err: b.error || null }; });
     ok(gh.n === n0 + 2 && gh.cls === "Cruiser" && gh.gen && gh.hp > 0 && !gh.err, `kept one and opened another generated cruiser (${gh.hp} hardpoints on ${gh.arcs} arcs)`);
     await shot("14-generated-cruiser");
+    // its plating is a spine array fitted to the surface; turn the fit off and on from the Parts tab
+    await page.click('.tabs button:has-text("Parts")');
+    const plated = await page.evaluate(() => { const h = window.HB.P.hulls.find((x) => x.id === window.HB.hullId), p = h.parts.find((x) => x.array && x.array.fit); return p ? p.id : null; });
+    ok(!!plated, "a generated hull has fitted arrays");
+    await page.click(`[data-part="${plated}"]`);
+    ok(await page.isChecked("#arFit") && await page.locator("#arAngle").count() === 1, "the array shows Fit to the surface, with its angle");
+    const zOf = () => page.evaluate((id) => { const h = window.HB.P.hulls.find((x) => x.id === window.HB.hullId), b = window.HB.builds.get(h.id); return b.faces.filter((f) => f.part === id).reduce((m, f) => Math.max(m, ...f.pts.map((q) => q[2])), -Infinity); }, plated);
+    const z1 = await zOf();
+    await page.uncheck("#arFit");
+    ok(await page.locator("#arAngle").count() === 0, "fit off: the angle goes");
+    await page.check("#arFit");
+    ok(Math.abs((await zOf()) - z1) < 1, "and back on gives the same plating");
+    ok(await page.locator('label:has-text("Conform to hull")').count() === 1, "boxy parts offer Conform to hull");
     await page.keyboard.press("g");
     await page.waitForSelector(".vcell img");
     await page.selectOption("#gClass", "Dreadnought");
     await page.waitForSelector(".vcell img");
     await shot("15-generate-dreadnoughts");
+    ok(await page.evaluate(() => { const m = document.querySelector("#modal"); return m.scrollWidth <= m.clientWidth + 1; }), "the generate dialog fits without scrolling sideways");
     await page.selectOption("#gArch", "split");
     await page.waitForSelector(".vcell img");
     await shot("16-generate-split");
     await page.click('#modal button:has-text("Close")');
     await page.evaluate(() => { window.HB.hullId = window.HB.P.hulls[0].id; window.HB.api.rebuild(); });
+  }
+
+  // Tidy: two boxes cutting into each other merge into one model; one floating above the hull drops onto it.
+  {
+    await page.evaluate(() => {
+      const G = window.Geom, h = window.HB.P.hulls[0];
+      window.HB.api.edit(() => {
+        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyA", pos: { X: -100, Y: 0, Z: 150 }, size: { X: 160, Y: 80, Z: 60 } }));
+        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyB", pos: { X: -40, Y: 0, Z: 190 }, size: { X: 80, Y: 50, Z: 50 } }));
+        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyFloat", pos: { X: -450, Y: 0, Z: 380 }, size: { X: 40, Y: 40, Z: 20 } }));
+      });
+    });
+    await page.click('.tabs button:has-text("Parts")');
+    await page.click("#tidyParts");
+    await page.click("#tRun");
+    await page.waitForTimeout(500);
+    const t = await page.evaluate(() => { const h = window.HB.P.hulls[0]; return { names: h.parts.map((p) => p.name), meshes: h.parts.filter((p) => p.kind === "mesh").length, fz: (h.parts.find((p) => p.name === "TidyFloat") || {}).pos, toast: document.querySelector("#toast").textContent }; });
+    ok(!t.names.includes("TidyA") && t.meshes >= 1 && t.fz && t.fz.Z < 300, `Tidy merges the clipping pair and drops the floating box onto the hull (${t.toast})`);
+    await shot("17-tidy");
+    await page.keyboard.press("Control+z");
+    ok(await page.evaluate(() => window.HB.P.hulls[0].parts.some((p) => p.name === "TidyA")), "undo brings the parts back");
   }
 
   // Export: the dialog's File section, into a temp folder, with the sockets JSON.

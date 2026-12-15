@@ -17,7 +17,8 @@
     refCache: new Map(),                  // reference path -> parsed OBJ
     library: [],                          // the user's pieces (plus the starter pieces)
     var: { count: 6, range: 0.25, seed: 1, parts: false, locks: {} },
-    gen: { class: "Frigate", archetype: "any", length: 0, detail: 0.5, weapons: true, count: 6, seed: 1 },
+    gen: { class: "Frigate", archetype: "any", length: 0, detail: 0.5, weapons: true, tidy: true, count: 6, seed: 1 },
+    tidy: { merge: true, floating: "move" },
     ab: null,                             // A/B compare: { hullId, stash } while showing a snapshot
   };
   window.HB = S;
@@ -419,7 +420,7 @@
   // --- Generate: whole hulls from a seed (class, archetype, length, detail), shown as a page of thumbnails to keep
   function generateDialog() {
     const g = S.gen;
-    const opts = (seed) => ({ seed, class: g.class, archetype: g.archetype, length: g.length > 0 ? Math.round(g.length * 100) : 0, detail: g.detail, weapons: g.weapons, settings: S.P.settings });
+    const opts = (seed) => ({ seed, class: g.class, archetype: g.archetype, length: g.length > 0 ? Math.round(g.length * 100) : 0, detail: g.detail, weapons: g.weapons, tidy: g.tidy !== false, settings: S.P.settings });
     const seeds = Array.from({ length: g.count }, (_, i) => g.seed + i);
     const hulls = seeds.map((sd) => G.generateHull(opts(sd)));
     // thumbnails without the solve (only the hull is drawn; a capital ship's solve takes a second or more)
@@ -434,6 +435,7 @@
       <div class="genrow">
         <label title="Stations, parts and greebles: how much of the class's triangle target to use">Detail <input type="range" id="gDetail" min="0" max="1" step="0.05" value="${g.detail}"> <span id="gDetailOut">${Math.round(g.detail * 100)}%</span></label>
         <label title="Arcs for the class's usual weapons (Arcs tab)"><input type="checkbox" id="gWeap" ${g.weapons ? "checked" : ""}> weapons</label>
+        <label title="Parts left floating move onto the hull (or go); parts that still cut into each other (a bridge sunk into its superstructure) merge into one sanded solid"><input type="checkbox" id="gTidy" ${g.tidy !== false ? "checked" : ""}> tidy</label>
         <label>Count <select id="gCount">${[6, 12].map((n) => `<option ${g.count === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <label>Seed <input type="number" id="gSeed" value="${g.seed}" min="1" style="width:70px"></label>
       </div>
@@ -447,6 +449,7 @@
     $("#gDetail").oninput = (e) => { $("#gDetailOut").textContent = Math.round(+e.target.value * 100) + "%"; };
     $("#gDetail").onchange = (e) => { g.detail = +e.target.value; again(); };
     $("#gWeap").onchange = (e) => { g.weapons = e.target.checked; again(); };
+    $("#gTidy").onchange = (e) => { g.tidy = e.target.checked; again(); };
     $("#gCount").onchange = (e) => { g.count = +e.target.value; again(); };
     $("#gSeed").onchange = (e) => { g.seed = Math.max(1, Math.round(+e.target.value || 1)); again(); };
     $("#gPrev").onclick = () => { g.seed = Math.max(1, g.seed - g.count); again(); };
@@ -460,6 +463,31 @@
     };
     document.querySelectorAll("[data-gkeep]").forEach((b) => b.onclick = () => keep(+b.dataset.gkeep, false));
     document.querySelectorAll("[data-gopen]").forEach((b) => b.onclick = () => keep(+b.dataset.gopen, true));
+  }
+
+  // --- Tidy: sphere cast the parts; merge (and sand) the ones that cut into each other, move or delete floating ones
+  function tidyDialog(h) {
+    const t = S.tidy;
+    modal(`<h3>Tidy parts</h3>
+      <div class="hint">Every part (and body) is sphere cast against the hull and the other parts.</div>
+      <div class="f"><label><input type="checkbox" id="tMerge" ${t.merge ? "checked" : ""}> Merge parts that cut into each other</label></div>
+      <div class="hint">Their union becomes one model part, sanded: points welded, cracks closed, flat pieces joined, hidden faces gone. It no longer conforms or resizes like the parts did (undo brings them back). Clusters of more than 8 parts, or unions that come out messy, are left alone.</div>
+      <div class="f"><label>Floating parts</label><select id="tFloat">${[["move", "Move onto the hull (delete if nothing's near)"], ["delete", "Delete"], ["keep", "Leave"]].map(([v, l]) => `<option value="${v}" ${t.floating === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="hint">A part floats when it touches neither the hull nor anything attached to it (a bridge on a superstructure is attached).</div>
+      <div class="btns"><button id="tRun" class="primary">Tidy</button><button data-close>Cancel</button></div>`);
+    $("#tMerge").onchange = (e) => { t.merge = e.target.checked; };
+    $("#tFloat").onchange = (e) => { t.floating = e.target.value; };
+    $("#tRun").onclick = () => {
+      let r = null;
+      closeModal();
+      edit(() => { r = G.tidyParts(h, { merge: t.merge, floating: t.floating }); G.pruneMeshes(h); if (S.sel.kind === "part" && !h.parts.some((p) => p.id === S.sel.id)) S.sel = {}; });
+      const bits = [];
+      if (r.merged.length) bits.push(`merged ${r.merged.length} cluster${r.merged.length > 1 ? "s" : ""} (${r.merged.reduce((n, m) => n + m.length, 0)} parts)`);
+      if (r.moved.length) bits.push(`moved ${r.moved.length} onto the hull`);
+      if (r.deleted.length) bits.push(`deleted ${r.deleted.length} (${r.deleted.join(", ")})`);
+      if (r.skipped.length) bits.push(`left ${r.skipped.length} cluster${r.skipped.length > 1 ? "s" : ""} too big to merge`);
+      toast(bits.length ? "Tidied: " + bits.join("; ") + "." : "Nothing to tidy: no part clips another or floats.");
+    };
   }
 
   // --- Bodies: pods, booms, prongs, nacelles (their own lofts)
@@ -499,7 +527,7 @@
     const p = S.sel.kind === "part" && h.parts.find((x) => x.id === S.sel.id);
     root.insertAdjacentHTML("beforeend", `${group("Parts")}
       <div class="hint">Pieces on the hull, each a separate closed shell (no booleans); hardpoints can go on them. Parts in a group move together. Arrays repeat a part along a line, round the hull, or along its top or side.</div>
-      <div class="addrow">${PART_ADD.map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join("")}<button id="addModel" title="Import a GLB or glTF (from Blender) as parts">+ Model…</button></div>
+      <div class="addrow">${PART_ADD.map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join("")}<button id="addModel" title="Import a GLB or glTF (from Blender) as parts">+ Model…</button><button id="tidyParts" title="Sphere cast every part: merge parts that cut into each other, move floating ones onto the hull">Tidy…</button></div>
       <table class="tbl"><tr><th>Name</th><th>Kind</th><th>Layer</th><th>Group</th><th class="c">×</th><th class="c">Mir</th></tr>${h.parts.map((x) => `<tr data-part="${x.id}" class="${p === x ? "on" : ""}"><td>${esc(x.name)}</td><td>${x.kind}</td><td class="muted">${esc(x.layer || "")}</td><td class="muted">${esc(x.group || "")}</td><td class="c">${x.array && x.array.count > 1 ? x.array.count : ""}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No parts.</td></tr>`}</table>`);
     root.querySelectorAll("[data-add]").forEach((bt) => bt.onclick = () => edit(() => {
       const bb = build(), top = bb && bb.faces.length ? Math.max(...bb.faces.filter((f) => f.src === "hull").flatMap((f) => f.pts.map((q) => q[2]))) : 100;
@@ -511,6 +539,7 @@
     }));
     root.querySelectorAll("[data-part]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "part", id: tr.dataset.part }; renderEditor(); drawView(); });
     $("#addModel", root).onclick = () => importDialog("parts");
+    $("#tidyParts", root).onclick = () => tidyDialog(h);
     if (!p) return;
     const k = p.kind, boxy = ["box", "block", "fin", "sponson", "wedge", "plate"].includes(k);
     const groups = [...new Set(h.parts.map((x) => x.group).filter(Boolean))];
@@ -532,6 +561,7 @@
       ["cylinder", "curvedFin", "strut", "ring"].includes(k) ? field("Segments", p, "segments", "number", { step: 1, min: 3, max: 64 }) : "",
       k === "strut" ? "" : vecField("Rotation", p, "rot", { keys: ["Pitch", "Yaw", "Roll"], step: 5, hint: "Degrees, Unreal rotator about the part's centre" }),
       field("Mirror", p, "mirror", "check", { hint: "Also build it on the other side (it must be off the centreline)" }),
+      boxy ? field("Conform to hull", p, "conform", "check", { hint: "Morph its underside onto the hull: each point of its bottom drops along the part's -Z until it meets the hull (and sinks in a little), and the top follows so it keeps its height" }) : "",
       k === "mesh" ? meshInfo(h, G.meshOf(h, p.mesh), "pm") : "",
       group("Array"),
       arrayFields(h, p),
@@ -556,7 +586,11 @@
         <div class="f"><label>Turn each (°)</label><input type="number" id="arRot" value="${A.rotStep || 0}" step="5"></div>` : ""}
       ${kind === "ring" ? `<div class="f" title="The Z of the axis the copies go round (X runs through it)"><label>Axis Z (cm)</label><input type="number" id="arAxis" value="${A.axisZ || 0}" step="10"></div>` : ""}
       ${kind === "spine" ? `<div class="f"><label>From X → to X</label><div class="vec"><input type="number" id="arFrom" value="${A.from ?? p.pos.X}" step="10"><input type="number" id="arTo" value="${A.to ?? p.pos.X - 400}" step="10"></div></div>
-        <div class="f"><label>Surface</label><select id="arSurf">${["top", "side", "bottom"].map((s) => `<option ${A.surface === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>` : ""}
+        <div class="f"><label>Surface</label><select id="arSurf">${["top", "side", "bottom"].map((s) => `<option ${A.surface === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+        <div class="f" title="Ray cast each copy onto the real surface (the hull and its bodies) and turn it to face out of it; off, copies follow the stations' top, widest point or bottom"><label>Fit to the surface</label><input type="checkbox" id="arFit" ${A.fit ? "checked" : ""}></div>
+        ${A.fit ? `<div class="f" title="Where round the spine the copies sit: 90 the top, 0 the starboard side, -90 the bottom (blank: from Surface). Turn and Rotation then apply in the surface's frame"><label>Angle round the spine (°)</label><input type="number" id="arAngle" value="${A.angle ?? ""}" step="5" placeholder="${{ top: 90, side: 0, bottom: -90 }[A.surface || "top"]}"></div>
+        <div class="f" title="Slide the copies sideways off the line (cm): on top, toward starboard; on the side, down"><label>Offset (cm)</label><input type="number" id="arOff" value="${A.offset || 0}" step="10"></div>
+        <div class="f"><label>Turn each (°)</label><input type="number" id="arRot" value="${A.rotStep || 0}" step="5"></div>` : ""}` : ""}
       ${kind === "none" ? "" : `<div class="f" title="Each copy is this much bigger (+) or smaller (-) than the last"><label>Scale step</label><input type="number" id="arScale" value="${A.scaleStep || 0}" step="0.05"></div>`}`;
   }
   function bindArray(root, h, p) {
@@ -566,6 +600,7 @@
       if (kEl.value === "none") { delete p.array; return; }
       const prev = p.array || {};
       p.array = Object.assign({ count: Math.max(3, prev.count || 3), step: prev.step || { X: -Math.max(60, Math.round((p.size?.X || 100) * 1.2)), Y: 0, Z: 0 }, axisZ: 0, from: p.pos.X, to: p.pos.X - 400, surface: "top", scaleStep: 0, rotStep: 0 }, prev, { kind: kEl.value });
+      if (kEl.value === "spine" && prev.kind !== "spine" && prev.fit === undefined) p.array.fit = true; // new along-the-surface arrays fit by default
     });
     const n = (id, fn) => { const el = $(id, root); if (el) el.onchange = () => { const v = parseFloat(el.value); if (Number.isFinite(v)) set((A) => fn(A, v)); }; };
     n("#arCount", (A, v) => { A.count = Math.max(1, Math.min(64, Math.round(v))); });
@@ -576,6 +611,9 @@
     n("#arScale", (A, v) => { A.scaleStep = v; });
     root.querySelectorAll("[data-ar]").forEach((el) => el.onchange = () => { const v = parseFloat(el.value); if (Number.isFinite(v)) set((A) => { A.step = Object.assign({}, A.step, { [el.dataset.ar]: v }); }); });
     const sf = $("#arSurf", root); if (sf) sf.onchange = () => set((A) => { A.surface = sf.value; });
+    n("#arOff", (A, v) => { A.offset = v; });
+    const fit = $("#arFit", root); if (fit) fit.onchange = () => edit(() => { p.array.fit = fit.checked; }); // re-render: the fit's fields come and go
+    const ang = $("#arAngle", root); if (ang) ang.onchange = () => set((A) => { const v = parseFloat(ang.value); if (Number.isFinite(v)) A.angle = v; else delete A.angle; });
   }
 
   // --- Library: pieces to drop onto any hull
@@ -1235,6 +1273,6 @@
     if (window.HBViewer) boot(); else window.addEventListener("viewer-ready", boot, { once: true });
   }
   S.viewerReady = () => !!S.viewer;
-  S.api = { edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, generateDialog, setPlaceMode, allPieces, importDialog, reloadMesh };
+  S.api = { edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, generateDialog, setPlaceMode, allPieces, importDialog, reloadMesh, tidyDialog };
   window.addEventListener("DOMContentLoaded", start);
 })();

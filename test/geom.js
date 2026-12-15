@@ -517,6 +517,87 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   const big = G.generateHull({ seed: 4, class: "Battleship", settings: S }), t0 = Date.now(), bb = G.build(big, S), dt = Date.now() - t0;
   ok(bb.hardpoints.length > 0 && dt < 8000, `a battleship builds and solves in reasonable time (${dt} ms, ${bb.hardpoints.length} hardpoints)`);
   ok(G.candidates(G.buildFaces(G.generateHull({ seed: 1, class: "Titan", settings: S })), S).length <= 6000, "a titan's candidate spots are capped");
+  // every seated part touches what it sits on (some vertex inside the hull or its bodies)
+  for (const [cls, arch] of [["Battleship", "hammer"], ["Dreadnought", "cathedral"], ["Carrier", "carrier"]]) {
+    const h = G.generateHull({ seed: 7, class: cls, archetype: arch, detail: 1, settings: S }), ctx = G.surfaceCtx(h);
+    const loose = h.parts.filter((p) => p.conform || (p.array && p.array.fit)).filter((p) => {
+      const byCopy = new Map();
+      for (const f of G.partFaces(p, h)) { if (f.mirrored) continue; const a = byCopy.get(f.copy) || []; a.push(...f.pts); byCopy.set(f.copy, a); }
+      return [...byCopy.values()].some((pts) => !pts.some((q) => G.inside(ctx.scene, q)));
+    });
+    ok(!loose.length, `${cls} ${arch}: every fitted part touches the hull (${loose.map((p) => p.name).join(", ") || "all"})`);
+  }
+}
+
+// --- fitting parts to the hull: ray cast seats, conforming undersides, fitted spine arrays
+{
+  const { h } = fresh();
+  h.style.hook = 0.3; // the cast must see the styled hull and give back designer space
+  const ctx = G.surfaceCtx(h);
+  ok(G.surfaceCtx(h) === ctx, "the surface is cached while the shape is the same");
+  const top = G.castAt(h, ctx, 100, 90), side = G.castAt(h, ctx, 100, 0), low = G.castAt(h, ctx, 100, -90);
+  ok(top && top.n[2] > 0.9 && side && side.n[1] > 0.7 && low && low.n[2] < -0.9, "casts find the top, the side and the bottom, normals out");
+  ok(Math.abs(top.p[2] - (10 + 110)) < 25 && Math.abs(side.p[1] - 150) < 25, `points in the designer's space (top z ${top.p[2].toFixed(0)}, side y ${side.p[1].toFixed(0)})`);
+  const off = G.castAt(h, ctx, 100, 90, 100);
+  ok(off && off.p[1] > 80 && off.p[1] < 120, "an offset slides the cast sideways");
+  const s = G.seatAt(h, ctx, -300, 30, 20);
+  const z = [0, 1, 2].map((i) => G.Axes.rotatorToMatrix(s.rot)[i][2]);
+  ok(z[1] * s.n[1] + z[2] * s.n[2] + z[0] * s.n[0] > 0.999, "a seated part's Z is the surface normal");
+  // a box on the shoulder, conformed: its underside follows the hull (each corner a little into it)
+  const p = Object.assign(G.newPart("box"), { pos: s.pos, rot: s.rot, size: { X: 300, Y: 200, Z: 40 }, conform: true });
+  h.parts.push(p);
+  const faces = G.partFaces(p, h), pts = faces.flatMap((f) => f.pts);
+  ok(closedShell(faces.map((f) => f.pts)), "a conformed part is a closed shell");
+  const inn = pts.filter((q) => G.inside(ctx.scene, q)).length;
+  ok(inn >= 4 && inn < pts.length, `its underside is in the hull, its top out (${inn}/${pts.length} corners in)`);
+  // a fitted spine array: the copies follow the hull's height and turn with it
+  h.parts.length = 0;
+  const pl = Object.assign(G.newPart("plate"), { size: { X: 80, Y: 100, Z: 10 }, conform: true, array: { kind: "spine", count: 5, from: 650, to: -550, surface: "top", fit: true } });
+  h.parts.push(pl);
+  const cs = G.arrayCopies(pl, h);
+  ok(cs.length === 5 && new Set(cs.map((c) => Math.round(c.pos.Z))).size >= 3 && cs.some((c) => Math.abs(c.rot.Pitch) > 3), "fitted copies follow the hull's height and pitch with it");
+  ok(G.build(h, G.defaultSettings()).faces.some((f) => f.src === "part"), "a hull with fitted parts builds");
+}
+
+// --- tidying parts: clipping parts merge into one sanded solid, floating parts move onto the hull or go
+{
+  const { h, S } = fresh();
+  const mk = (o, kind = "box") => { const p = Object.assign(G.newPart(kind), { rot: { Pitch: 0, Yaw: 0, Roll: 0 } }, o); h.parts.push(p); return p; };
+  const block = mk({ name: "Block", pos: { X: 0, Y: 0, Z: 140 }, size: { X: 200, Y: 120, Z: 80 } });
+  const bridge = mk({ name: "Bridge", pos: { X: 40, Y: 0, Z: 190 }, size: { X: 90, Y: 70, Z: 40 }, rot: { Pitch: 0, Yaw: 15, Roll: 0 } });
+  const lone = mk({ name: "Lone", pos: { X: -300, Y: 0, Z: 135 }, size: { X: 60, Y: 60, Z: 30 } }); // sits on the hull, clips nothing
+  const flyer = mk({ name: "Flyer", pos: { X: -480, Y: 0, Z: 420 }, size: { X: 60, Y: 60, Z: 30 } }); // well above the top
+  const lost = mk({ name: "Lost", pos: { X: 5000, Y: 0, Z: 3000 }, size: { X: 60, Y: 60, Z: 30 } }); // nowhere near
+  const triOfPart = (p) => G.partFaces(p, h).reduce((s2, f) => s2 + f.pts.length - 2, 0);
+  const before = triOfPart(block) + triOfPart(bridge);
+  const r = G.tidyParts(h);
+  ok(r.merged.length === 1 && r.merged[0].includes("Block") && r.merged[0].includes("Bridge"), `the bridge sunk into the block merges with it (${JSON.stringify(r.merged)})`);
+  const merged = h.parts.find((p) => p.kind === "mesh"), mesh = merged && G.meshOf(h, merged.mesh);
+  ok(merged && mesh && mesh.open === 0 && closedShell(G.partFaces(merged, h).map((f) => f.pts)), "the merge is one closed shell");
+  ok(triOfPart(merged) <= before * 1.5, `and sanded: ${before} -> ${triOfPart(merged)} triangles`);
+  const mb = G.partFaces(merged, h).flatMap((f) => f.pts), zTop = Math.max(...mb.map((p) => p[2])), xMax = Math.max(...mb.map((p) => p[0]));
+  ok(Math.abs(zTop - 210) < 1 && Math.abs(xMax - 100) < 1, "it keeps the shape of both (the bridge's top, the block's end)");
+  ok(r.moved.includes("Flyer") && r.deleted.includes("Lost") && h.parts.includes(lone) && !h.parts.includes(lost), `the floating part moves onto the hull, the lost one goes (${JSON.stringify(r)})`);
+  const ctx = G.surfaceCtx(h);
+  ok(G.partFaces(flyer, h).some((f) => f.pts.some((p) => G.inside(ctx.scene, p))) && flyer.pos.Z < 200, `the moved part touches the hull (Z ${flyer.pos.Z})`);
+  const again = G.tidyParts(h);
+  ok(!again.merged.length && !again.moved.length && !again.deleted.length, "tidying again changes nothing");
+  ok(!G.validate({ hulls: [h], settings: S }, new Map([[h.id, G.build(h, S)]])).some((x) => x.level === "error"), "the tidied hull builds and validates");
+  // a mirrored pair merges into one mirrored model; arrays are baked first
+  const { h: h2 } = fresh();
+  const a1 = Object.assign(G.newPart("box"), { name: "Pod box", pos: { X: 0, Y: 120, Z: 100 }, size: { X: 120, Y: 60, Z: 60 }, mirror: true });
+  const a2 = Object.assign(G.newPart("box"), { name: "Pod fin", pos: { X: 0, Y: 140, Z: 140 }, size: { X: 60, Y: 20, Z: 60 }, mirror: true });
+  const ar = Object.assign(G.newPart("box"), { name: "Studs", pos: { X: 300, Y: 0, Z: 125 }, size: { X: 30, Y: 30, Z: 30 }, array: { kind: "line", count: 3, step: { X: -20, Y: 0, Z: 0 } } });
+  h2.parts.push(a1, a2, ar);
+  const r2 = G.tidyParts(h2, { floating: "keep" });
+  const mm = h2.parts.filter((p) => p.kind === "mesh");
+  ok(mm.some((p) => p.mirror) && r2.merged.length === 2, `a mirrored pair merges into one mirrored model, the overlapping array's copies into one (${JSON.stringify(r2.merged)})`);
+  // the generator leaves nothing floating and little clipping
+  for (const [cls, arch, seed] of [["Carrier", "hammer", 27], ["Titan", "brick", 1]]) {
+    const g = G.generateHull({ seed, class: cls, archetype: arch, detail: 1, settings: S });
+    const rr = G.tidyParts(G.clone(g), { merge: false });
+    ok(!rr.moved.length && !rr.deleted.length, `${cls} ${arch} ${seed}: nothing generated floats`);
+  }
 }
 
 console.log(`\n${n - fails}/${n} passed`);

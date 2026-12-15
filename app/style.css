@@ -179,8 +179,8 @@ code{background:#262626;border-radius:3px;padding:0 4px;font-size:12px}
 .knob output{font-variant-numeric:tabular-nums;color:#ddd;text-align:right}
 .knob button.dim{opacity:.35}
 .knob .lock{font-size:11px;display:flex;align-items:center;gap:1px;color:var(--dim)}
-.vgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.vcell{background:#1b1e22;border:1px solid var(--line2);border-radius:6px;padding:4px}
+.vgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.vcell{min-width:0;background:#1b1e22;border:1px solid var(--line2);border-radius:6px;padding:4px}
 .vcell img{display:block;width:100%;border-radius:4px}
 .vcell .row{justify-content:space-between;margin-top:4px}
 #modal:has(.vgrid){max-width:760px}

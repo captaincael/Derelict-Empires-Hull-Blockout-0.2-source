@@ -42,9 +42,18 @@ points the Hyperborea editor at (it opens `.dehull` files).
   placed, rotated and mirrored like parts. Each is its own closed shell.
 - **Parts**: boxes, superstructure blocks, wedges, plates, fins, curved fins (bent along an arc), sponsons,
   cylinders (cones, flared nozzles), struts (between two points), rings and arches. *Array* repeats a part along a
-  line, round the hull's X axis, or along the top, side or bottom of the hull. Parts with the same *Group* move
-  together; *Layer* (Structure, Detail, Greebles) lets the view hide or lock them (Shift+click a layer to lock).
-  Separate closed shells, no booleans. Drag with the gizmo.
+  line, round the hull's X axis, or along the top, side or bottom of the hull. An array along the surface can *Fit
+  to the surface*: each copy is ray cast onto the real hull (and its bodies), at an angle round the spine (90 top, 0
+  starboard, -90 bottom) and an offset, and turned to face out of it. *Conform to hull* (boxes, blocks, wedges,
+  plates, fins, sponsons) morphs a part's underside onto the hull: each point of a grid over its bottom drops along
+  the part's -Z until it meets the hull and sinks in a little, and the top follows, so plating hugs a curved hull.
+  *Tidy…* sphere casts every part (and body) against the hull and each other: parts that cut into each other are
+  merged into their union, one model part, and sanded (points welded, cracks closed, flat pieces joined into clean
+  faces, hidden faces gone); parts that float (touching neither the hull nor anything attached to it) are moved onto
+  the hull, or deleted when nothing is near. Big clusters (over 8 parts) and messy unions are left as they are; a
+  merged part no longer conforms or resizes like the parts did (undo brings them back).
+  Parts with the same *Group* move together; *Layer* (Structure, Detail, Greebles) lets the view hide or lock them
+  (Shift+click a layer to lock). Separate closed shells, no booleans. Drag with the gizmo.
 - **Library**: pieces to drop onto any hull: they snap to the surface, face out of it, and are mirrored off the
   centreline (Alt: one side). Starter pieces, plus your own (*→ Library* on a part or group), kept in
   `hull-blockout-library.json` in the app's user data, for every project.
@@ -56,7 +65,11 @@ points the Hyperborea editor at (it opens `.dehull` files).
   cathedral; *Any* picks one that suits the class), a length or none, and a detail level (how much of the class's
   triangle target goes into stations, parts and greebles). A page of 6 or 12 thumbnails, one per seed; *Keep* adds a
   hull, *Open* adds it and edits it. Each is ordinary stations, bodies, parts, engines and arcs, and the same settings
-  and seed always give the same hull.
+  and seed always give the same hull. Bodies and parts are seated by ray casts onto the hull (turned to its surface,
+  sunk in a little); plating and other box-like parts conform to it, and plating runs as fitted arrays. Each greeble
+  is sphere cast against what's already there and goes elsewhere rather than cut into it (a run of plating keeps its
+  clear stretch); greebles get finer on bigger ships. With *tidy* on, what still floats is moved onto the hull and
+  what still clips (a bridge sunk into its superstructure) is merged and sanded.
 - **Models** (GLB or glTF, e.g. from Blender): *+ Model…* in Parts imports a file's objects as **mesh parts** (one
   each, grouped, or merged into one), each where it was in Blender; they move, rotate, stretch (Size), mirror, array,
   layer and go to the Library like any part. *Use a model…* in the Hull tab (or *+ From model…* under the hull list,
