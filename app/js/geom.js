@@ -2592,7 +2592,7 @@
     return { faces, hardpoints: r.hardpoints, problems: r.problems, tris, sockets, engine: eng, engines, engineBox: engineBox(hull), engineBoxes: engineBoxes(hull), bounds, shells, budget: triBudget(hull, S) };
   }
 
-  // The game's hardpoints for these sockets (DEData::Ship_Weapon_Hardpoint).
+  // The game's hardpoints for these sockets (DE::WeaponHardpoint, Ships/ShipStats.h).
   function gameHardpoints(hps) {
     return hps.map((h) => ({ HardpointName: h.name, SocketName: h.name, HardpointType: h.type, MaxWeaponSize: h.size, DefaultWeaponClass: "" }));
   }
