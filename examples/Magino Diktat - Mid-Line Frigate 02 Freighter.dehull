@@ -1,0 +1,3711 @@
+{
+  "format": "de-hull-blockout",
+  "version": 2,
+  "settings": {
+    "gridUnit": 40,
+    "sizeUnits": {
+      "Small_Weapon": 1,
+      "Medium_Weapon": 2,
+      "Large_Weapon": 4,
+      "Huge_Weapon": 8
+    },
+    "socketDepth": 0.5,
+    "rim": 0.2,
+    "spacing": 20,
+    "maxTilt": 70,
+    "flatness": 0.04,
+    "sampleStep": 40,
+    "rayStep": 15,
+    "minCoverage": 0.25,
+    "platformPenalty": 0.08,
+    "turretHeight": 0.35,
+    "turretRadius": 0.6,
+    "blockByHardpoints": true,
+    "autoSolve": true,
+    "triBudget": {
+      "Frigate": 1000,
+      "Destroyer": 2000,
+      "Cruiser": 2500,
+      "Battlecruiser": 3600,
+      "Battleship": 4000,
+      "Industrial": 2000,
+      "Carrier": 12000,
+      "Dreadnought": 6000,
+      "Titan": 15000,
+      "Other": 3000
+    },
+    "lastDeships": "C:\\Users\\caele\\OneDrive\\Desktop\\Project\\Derelict Empires\\Derelict_Empires_Ships.deships"
+  },
+  "hulls": [
+    {
+      "id": "hullsp6sfy1",
+      "name": "Diktat Mid-Line Freighter 02",
+      "sides": 8,
+      "notes": "Magino Diktat. Civilian freighter, after Ships_MD_sketch_03 'Mid-Line Frigate 02 (Civilian/Freighter)'. Frigate sized, classed Industrial. The port side mirrors the starboard; the underside and stern face aren't in the sketch and are guesses.",
+      "class": "Industrial",
+      "symmetric": true,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "stdfruavy",
+          "x": 715.5,
+          "z": -147,
+          "y": 0,
+          "w": 156,
+          "h": 144,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "sts5hncv6",
+          "x": 292.5,
+          "z": -147,
+          "y": 0,
+          "w": 174,
+          "h": 156,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stvkqq3nu",
+          "x": 180,
+          "z": -244.5,
+          "y": 0,
+          "w": 198,
+          "h": 201,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stwhlut5z",
+          "x": -334.5,
+          "z": -244.5,
+          "y": 0,
+          "w": 198,
+          "h": 201,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stiah2exc",
+          "x": -358.5,
+          "z": -207,
+          "y": 0,
+          "w": 378,
+          "h": 237,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "strzfnq2r",
+          "x": -577.5,
+          "z": -204,
+          "y": 0,
+          "w": 372,
+          "h": 228,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        },
+        {
+          "id": "stiktds0q",
+          "x": -694.5,
+          "z": -189,
+          "y": 0,
+          "w": 309,
+          "h": 183,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "box",
+          "pts": null
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": 0,
+        "pinchTop": 0,
+        "pinchBottom": 0
+      },
+      "bodies": [
+        {
+          "id": "bd8dvrd4g",
+          "name": "Spine",
+          "kind": "pod",
+          "sides": 8,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -355.5,
+            "Y": 0,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "st9uy475d",
+              "x": 588,
+              "z": -15,
+              "y": 0,
+              "w": 174,
+              "h": 264,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  1,
+                  0.55
+                ],
+                [
+                  1,
+                  -0.7
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "std2u0rfl",
+              "x": 27,
+              "z": -15,
+              "y": 0,
+              "w": 174,
+              "h": 264,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  1,
+                  0.55
+                ],
+                [
+                  1,
+                  -0.7
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "st2fv4fwz",
+              "x": 0,
+              "z": -6,
+              "y": 0,
+              "w": 225,
+              "h": 279,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  1,
+                  0.55
+                ],
+                [
+                  1,
+                  -0.7
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stzrw3abl",
+              "x": -207,
+              "z": -12,
+              "y": 0,
+              "w": 219,
+              "h": 264,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  1,
+                  0.55
+                ],
+                [
+                  1,
+                  -0.7
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stbo06a4j",
+              "x": -315,
+              "z": -42,
+              "y": 0,
+              "w": 144,
+              "h": 180,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  1,
+                  0.55
+                ],
+                [
+                  1,
+                  -0.7
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bddd43hds",
+          "name": "Command head",
+          "kind": "pod",
+          "sides": 10,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": 577.5,
+            "Y": 0,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "stg4n05sb",
+              "x": 180,
+              "z": 21,
+              "y": 0,
+              "w": 201,
+              "h": 162,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  0.9,
+                  0.74
+                ],
+                [
+                  1,
+                  0.25
+                ],
+                [
+                  1,
+                  -0.62
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stfj1p65d",
+              "x": 141,
+              "z": 21,
+              "y": 0,
+              "w": 237,
+              "h": 201,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  0.9,
+                  0.74
+                ],
+                [
+                  1,
+                  0.25
+                ],
+                [
+                  1,
+                  -0.62
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stllzfi7j",
+              "x": 0,
+              "z": 21,
+              "y": 0,
+              "w": 249,
+              "h": 222,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  0.9,
+                  0.74
+                ],
+                [
+                  1,
+                  0.25
+                ],
+                [
+                  1,
+                  -0.62
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stbz5q5xi",
+              "x": -366,
+              "z": 22.5,
+              "y": 0,
+              "w": 252,
+              "h": 228,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  0.9,
+                  0.74
+                ],
+                [
+                  1,
+                  0.25
+                ],
+                [
+                  1,
+                  -0.62
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "ste5hk2ay",
+              "x": -402,
+              "z": 21,
+              "y": 0,
+              "w": 207,
+              "h": 189,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.5,
+                  1
+                ],
+                [
+                  0.9,
+                  0.74
+                ],
+                [
+                  1,
+                  0.25
+                ],
+                [
+                  1,
+                  -0.62
+                ],
+                [
+                  0.8,
+                  -1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bdcsl9cbi",
+          "name": "Cheek blister",
+          "kind": "pod",
+          "sides": 6,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": 247.5,
+            "Y": 123,
+            "Z": -51
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "stp797zn2",
+              "x": 132,
+              "z": 0,
+              "y": 0,
+              "w": 15,
+              "h": 15,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st6dy7vlt",
+              "x": 87,
+              "z": 0,
+              "y": 0,
+              "w": 48,
+              "h": 57,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stkdqo535",
+              "x": 0,
+              "z": 0,
+              "y": 0,
+              "w": 57,
+              "h": 69,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stpt4tckc",
+              "x": -51,
+              "z": 0,
+              "y": 0,
+              "w": 39,
+              "h": 45,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        },
+        {
+          "id": "bd52kb24s",
+          "name": "Drive",
+          "kind": "pod",
+          "sides": 10,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -745.5,
+            "Y": 117,
+            "Z": -138
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "st72yp7ji",
+              "x": 108,
+              "z": 0,
+              "y": 0,
+              "w": 105,
+              "h": 105,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stspjrrw4",
+              "x": 42,
+              "z": 0,
+              "y": 0,
+              "w": 117,
+              "h": 117,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stn25gj20",
+              "x": 30,
+              "z": 0,
+              "y": 0,
+              "w": 147,
+              "h": 147,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stztdl16u",
+              "x": 0,
+              "z": 0,
+              "y": 0,
+              "w": 141,
+              "h": 141,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stfgdiphi",
+              "x": -9,
+              "z": 0,
+              "y": 0,
+              "w": 177,
+              "h": 177,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stzegksoz",
+              "x": -90,
+              "z": 0,
+              "y": 0,
+              "w": 180,
+              "h": 180,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st0rbsgkq",
+              "x": -102,
+              "z": 0,
+              "y": 0,
+              "w": 159,
+              "h": 159,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "pta0pqwiu",
+          "name": "Drive skid",
+          "kind": "mesh",
+          "mesh": "ms7y0pssh",
+          "pos": {
+            "X": -556.5,
+            "Y": 75,
+            "Z": -304.92
+          },
+          "size": {
+            "X": 402,
+            "Y": 150,
+            "Z": 53.16
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptab5mtdn",
+          "name": "Searchlight, main",
+          "kind": "cylinder",
+          "pos": {
+            "X": 706.5,
+            "Y": 111,
+            "Z": -12
+          },
+          "size": {
+            "X": 126,
+            "Y": 51,
+            "Z": 51
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "radius2": 1.5,
+          "segments": 8
+        },
+        {
+          "id": "ptc3p9t5l",
+          "name": "Searchlight, upper",
+          "kind": "cylinder",
+          "pos": {
+            "X": 724.5,
+            "Y": 111,
+            "Z": 72
+          },
+          "size": {
+            "X": 87,
+            "Y": 30,
+            "Z": 30
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 1.45,
+          "segments": 8
+        },
+        {
+          "id": "ptb1jbr67",
+          "name": "Lens",
+          "kind": "cylinder",
+          "pos": {
+            "X": 771,
+            "Y": 111,
+            "Z": -12
+          },
+          "size": {
+            "X": 6,
+            "Y": 60,
+            "Z": 60
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 1,
+          "segments": 8
+        },
+        {
+          "id": "pt26yju33",
+          "name": "Window strips",
+          "kind": "box",
+          "pos": {
+            "X": 262.5,
+            "Y": 124.5,
+            "Z": 60
+          },
+          "size": {
+            "X": 51,
+            "Y": 6,
+            "Z": 7.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "array": {
+            "kind": "line",
+            "count": 4,
+            "step": {
+              "X": 99,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptn62k5xv",
+          "name": "Bridge window",
+          "kind": "box",
+          "pos": {
+            "X": 757.5,
+            "Y": 0,
+            "Z": 51
+          },
+          "size": {
+            "X": 6,
+            "Y": 90,
+            "Z": 13.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "pt5rof2k5",
+          "name": "Nose probe",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 6,
+            "Y": 6,
+            "Z": 6
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 751.5,
+            "Y": -51,
+            "Z": -18
+          },
+          "to": {
+            "X": 895.5,
+            "Y": -51,
+            "Z": -18
+          },
+          "segments": 3
+        },
+        {
+          "id": "ptlvuxgbu",
+          "name": "Blister prongs",
+          "kind": "cylinder",
+          "pos": {
+            "X": 364.5,
+            "Y": 111,
+            "Z": -111
+          },
+          "size": {
+            "X": 51,
+            "Y": 15,
+            "Z": 15
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": -90,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "radius2": 0,
+          "segments": 4,
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -69,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptiou2jm4",
+          "name": "Container, upper",
+          "kind": "box",
+          "pos": {
+            "X": 58.5,
+            "Y": 87,
+            "Z": -45
+          },
+          "size": {
+            "X": 234,
+            "Y": 93,
+            "Z": 174
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "Cargo, upper",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptbe046bm",
+          "name": "Container rim, upper",
+          "kind": "box",
+          "pos": {
+            "X": 157.5,
+            "Y": 88.5,
+            "Z": -45
+          },
+          "size": {
+            "X": 18,
+            "Y": 102,
+            "Z": 183
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "Cargo, upper",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptasemgow",
+          "name": "Container lock bar, upper",
+          "kind": "box",
+          "pos": {
+            "X": 46.5,
+            "Y": 133.5,
+            "Z": -45
+          },
+          "size": {
+            "X": 12,
+            "Y": 9,
+            "Z": 93
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, upper",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptdajkjwn",
+          "name": "Container handwheel, upper",
+          "kind": "box",
+          "pos": {
+            "X": 46.5,
+            "Y": 136.5,
+            "Z": -45
+          },
+          "size": {
+            "X": 36,
+            "Y": 9,
+            "Z": 12
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, upper",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptjbgv3v4",
+          "name": "Container latch, upper",
+          "kind": "box",
+          "pos": {
+            "X": -10.5,
+            "Y": 126,
+            "Z": 42
+          },
+          "size": {
+            "X": 30,
+            "Y": 24,
+            "Z": 10.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, upper",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptzpvvujg",
+          "name": "Container latch, upper",
+          "kind": "box",
+          "pos": {
+            "X": 109.5,
+            "Y": 126,
+            "Z": 42
+          },
+          "size": {
+            "X": 30,
+            "Y": 24,
+            "Z": 10.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, upper",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pt5ul4p0v",
+          "name": "Container, lower",
+          "kind": "box",
+          "pos": {
+            "X": 40.5,
+            "Y": 159,
+            "Z": -252
+          },
+          "size": {
+            "X": 234,
+            "Y": 132,
+            "Z": 195
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "Cargo, lower",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptfybtuc9",
+          "name": "Container rim, lower",
+          "kind": "box",
+          "pos": {
+            "X": 139.5,
+            "Y": 160.5,
+            "Z": -252
+          },
+          "size": {
+            "X": 18,
+            "Y": 141,
+            "Z": 204
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "Cargo, lower",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pttl816ax",
+          "name": "Container lock bar, lower",
+          "kind": "box",
+          "pos": {
+            "X": 28.5,
+            "Y": 225,
+            "Z": -252
+          },
+          "size": {
+            "X": 12,
+            "Y": 9,
+            "Z": 93
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, lower",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptp4kv2a6",
+          "name": "Container handwheel, lower",
+          "kind": "box",
+          "pos": {
+            "X": 28.5,
+            "Y": 228,
+            "Z": -252
+          },
+          "size": {
+            "X": 36,
+            "Y": 9,
+            "Z": 12
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, lower",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pteo517by",
+          "name": "Container latch, lower",
+          "kind": "box",
+          "pos": {
+            "X": -28.5,
+            "Y": 217.5,
+            "Z": -154.5
+          },
+          "size": {
+            "X": 30,
+            "Y": 24,
+            "Z": 10.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, lower",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pt67w19bl",
+          "name": "Container latch, lower",
+          "kind": "box",
+          "pos": {
+            "X": 91.5,
+            "Y": 217.5,
+            "Z": -154.5
+          },
+          "size": {
+            "X": 30,
+            "Y": 24,
+            "Z": 10.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Cargo, lower",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -246,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "ptkwo738b",
+          "name": "Rack shelf",
+          "kind": "mesh",
+          "mesh": "ms0bwx4ym",
+          "pos": {
+            "X": -34.5,
+            "Y": 154.5,
+            "Z": -142.5
+          },
+          "size": {
+            "X": 648,
+            "Y": 159,
+            "Z": 27
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "pth0c6t64",
+          "name": "Shelf lip",
+          "kind": "mesh",
+          "mesh": "msczaqmdl",
+          "pos": {
+            "X": 222.75,
+            "Y": 155.25,
+            "Z": -177
+          },
+          "size": {
+            "X": 136.5,
+            "Y": 160.5,
+            "Z": 48
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptfo3k4az",
+          "name": "Rack bulkhead",
+          "kind": "mesh",
+          "mesh": "msurby7t8",
+          "pos": {
+            "X": 210,
+            "Y": 147,
+            "Z": -273
+          },
+          "size": {
+            "X": 111,
+            "Y": 144,
+            "Z": 147
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptf30dz7m",
+          "name": "Ballast tank",
+          "kind": "mesh",
+          "mesh": "ms8gx4m9c",
+          "pos": {
+            "X": 298.5,
+            "Y": 126,
+            "Z": -306
+          },
+          "size": {
+            "X": 119.83,
+            "Y": 119.83,
+            "Z": 126
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "pt9lm27ge",
+          "name": "Spine tank",
+          "kind": "cylinder",
+          "pos": {
+            "X": -64.5,
+            "Y": 0,
+            "Z": 111
+          },
+          "size": {
+            "X": 159,
+            "Y": 93,
+            "Z": 75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "radius2": 1,
+          "segments": 8
+        },
+        {
+          "id": "pt82qzex1",
+          "name": "Spine tank, fore",
+          "kind": "cylinder",
+          "pos": {
+            "X": 103.5,
+            "Y": 0,
+            "Z": 111
+          },
+          "size": {
+            "X": 129,
+            "Y": 108,
+            "Z": 87
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": "",
+          "radius2": 1,
+          "segments": 8
+        },
+        {
+          "id": "pt15xksak",
+          "name": "Mast plinth",
+          "kind": "box",
+          "pos": {
+            "X": -238.5,
+            "Y": 0,
+            "Z": 120
+          },
+          "size": {
+            "X": 126,
+            "Y": 75,
+            "Z": 21
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "pt2k9uwn4",
+          "name": "Main mast",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 12,
+            "Y": 12,
+            "Z": 12
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -238.5,
+            "Y": 0,
+            "Z": 126
+          },
+          "to": {
+            "X": -238.5,
+            "Y": 0,
+            "Z": 252
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptamdg6uq",
+          "name": "Main mast, whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 6,
+            "Y": 6,
+            "Z": 6
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -238.5,
+            "Y": 0,
+            "Z": 249
+          },
+          "to": {
+            "X": -238.5,
+            "Y": 0,
+            "Z": 354
+          },
+          "segments": 3
+        },
+        {
+          "id": "ptolwpju0",
+          "name": "Main mast, vane",
+          "kind": "box",
+          "pos": {
+            "X": -238.5,
+            "Y": 0,
+            "Z": 210
+          },
+          "size": {
+            "X": 7.5,
+            "Y": 51,
+            "Z": 24
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "ptn789xht",
+          "name": "Yagi post",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 13.5,
+            "Y": 13.5,
+            "Z": 13.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -82.5,
+            "Y": 0,
+            "Z": 138
+          },
+          "to": {
+            "X": -82.5,
+            "Y": 0,
+            "Z": 243
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptjqobpwx",
+          "name": "Yagi boom",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 9,
+            "Y": 9,
+            "Z": 9
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -151.5,
+            "Y": 57,
+            "Z": 189
+          },
+          "to": {
+            "X": -10.5,
+            "Y": -57,
+            "Z": 213
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptxz6oxnx",
+          "name": "Yagi vane",
+          "kind": "box",
+          "pos": {
+            "X": -16.5,
+            "Y": -52.5,
+            "Z": 216
+          },
+          "size": {
+            "X": 33,
+            "Y": 7.5,
+            "Z": 27
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "pt1wr01bk",
+          "name": "Radome",
+          "kind": "mesh",
+          "mesh": "msaiz87fz",
+          "pos": {
+            "X": 262.5,
+            "Y": 0,
+            "Z": 153
+          },
+          "size": {
+            "X": 54,
+            "Y": 46.77,
+            "Z": 54
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "ptp2lw5qj",
+          "name": "Mast bracket",
+          "kind": "fin",
+          "pos": {
+            "X": 211.5,
+            "Y": 0,
+            "Z": 159
+          },
+          "size": {
+            "X": 60,
+            "Y": 15,
+            "Z": 60
+          },
+          "taperX": 0.25,
+          "taperY": 1,
+          "sweep": -19.5,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "pt94wm652",
+          "name": "Head mast",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 12,
+            "Y": 12,
+            "Z": 12
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 193.5,
+            "Y": 0,
+            "Z": 150
+          },
+          "to": {
+            "X": 193.5,
+            "Y": 0,
+            "Z": 258
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptdab9p5k",
+          "name": "Head mast, whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 6,
+            "Y": 6,
+            "Z": 6
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 193.5,
+            "Y": 0,
+            "Z": 255
+          },
+          "to": {
+            "X": 193.5,
+            "Y": 0,
+            "Z": 384
+          },
+          "segments": 3
+        },
+        {
+          "id": "pt2h1nz1c",
+          "name": "Leaning whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 7.5,
+            "Y": 7.5,
+            "Z": 7.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 190.5,
+            "Y": 45,
+            "Z": 111
+          },
+          "to": {
+            "X": 142.5,
+            "Y": 51,
+            "Z": 282
+          },
+          "segments": 3
+        },
+        {
+          "id": "ptnb3xbex",
+          "name": "Arm platform",
+          "kind": "mesh",
+          "mesh": "msdts092i",
+          "pos": {
+            "X": 568.5,
+            "Y": 145.5,
+            "Z": -225.15
+          },
+          "size": {
+            "X": 576,
+            "Y": 153,
+            "Z": 68.4
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "pt1mth4xa",
+          "name": "Platform housing",
+          "kind": "block",
+          "pos": {
+            "X": 448.5,
+            "Y": 141,
+            "Z": -207
+          },
+          "size": {
+            "X": 201,
+            "Y": 93,
+            "Z": 45
+          },
+          "taperX": 0.72,
+          "taperY": 0.7,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptbtstlm1",
+          "name": "Platform hinges",
+          "kind": "box",
+          "pos": {
+            "X": 502.5,
+            "Y": 96,
+            "Z": -183
+          },
+          "size": {
+            "X": 13.5,
+            "Y": 18,
+            "Z": 21
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "array": {
+            "kind": "line",
+            "count": 2,
+            "step": {
+              "X": -93,
+              "Y": 0,
+              "Z": 0
+            }
+          }
+        },
+        {
+          "id": "pt54ad9xg",
+          "name": "Arm drive",
+          "kind": "sponson",
+          "pos": {
+            "X": 619.5,
+            "Y": 162,
+            "Z": -270
+          },
+          "size": {
+            "X": 114,
+            "Y": 69,
+            "Z": 60
+          },
+          "taperX": 0.7,
+          "taperY": 0.7,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 180
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptbek85m6",
+          "name": "Arm shoulder",
+          "kind": "cylinder",
+          "pos": {
+            "X": 736.5,
+            "Y": 162,
+            "Z": -273
+          },
+          "size": {
+            "X": 150,
+            "Y": 54,
+            "Z": 54
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "Arm",
+          "radius2": 1,
+          "segments": 8
+        },
+        {
+          "id": "ptrb47hy2",
+          "name": "Upper arm",
+          "kind": "mesh",
+          "mesh": "msody1abf",
+          "pos": {
+            "X": 856.5,
+            "Y": 162,
+            "Z": -333
+          },
+          "size": {
+            "X": 156,
+            "Y": 33,
+            "Z": 186
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "Arm"
+        },
+        {
+          "id": "ptr7fasf2",
+          "name": "Forearm",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 25.5,
+            "Y": 25.5,
+            "Z": 25.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "Arm",
+          "from": {
+            "X": 928.5,
+            "Y": 162,
+            "Z": -429
+          },
+          "to": {
+            "X": 754.5,
+            "Y": 162,
+            "Z": -441
+          },
+          "segments": 4
+        },
+        {
+          "id": "pt4t3au7l",
+          "name": "Forearm ram",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 9,
+            "Y": 9,
+            "Z": 9
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "Arm",
+          "from": {
+            "X": 895.5,
+            "Y": 162,
+            "Z": -402
+          },
+          "to": {
+            "X": 769.5,
+            "Y": 162,
+            "Z": -423
+          },
+          "segments": 3
+        },
+        {
+          "id": "ptur1k1i5",
+          "name": "Gripper",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 15,
+            "Y": 15,
+            "Z": 15
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "Arm",
+          "from": {
+            "X": 760.5,
+            "Y": 150,
+            "Z": -438
+          },
+          "to": {
+            "X": 733.5,
+            "Y": 141.60000000000002,
+            "Z": -375
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptc6b30tv",
+          "name": "Gripper",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 15,
+            "Y": 15,
+            "Z": 15
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "Arm",
+          "from": {
+            "X": 760.5,
+            "Y": 174,
+            "Z": -438
+          },
+          "to": {
+            "X": 733.5,
+            "Y": 182.39999999999998,
+            "Z": -375
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptrclf2kq",
+          "name": "Landing strut",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 15,
+            "Y": 15,
+            "Z": 15
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 424.5,
+            "Y": 156,
+            "Z": -231
+          },
+          "to": {
+            "X": 379.5,
+            "Y": 177,
+            "Z": -354
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptwe4lg96",
+          "name": "Landing foot",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 13.5,
+            "Y": 13.5,
+            "Z": 13.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 364.5,
+            "Y": 177,
+            "Z": -354
+          },
+          "to": {
+            "X": 433.5,
+            "Y": 177,
+            "Z": -360
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptuknbvnv",
+          "name": "Drive block handrail",
+          "kind": "box",
+          "pos": {
+            "X": -454.5,
+            "Y": 189,
+            "Z": -138
+          },
+          "size": {
+            "X": 81,
+            "Y": 15,
+            "Z": 24
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "pt3t5zut3",
+          "name": "Drive fin",
+          "kind": "fin",
+          "pos": {
+            "X": -592.5,
+            "Y": 141,
+            "Z": -72
+          },
+          "size": {
+            "X": 36,
+            "Y": 9,
+            "Z": 75
+          },
+          "taperX": 0.6,
+          "taperY": 1,
+          "sweep": -9,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "pts00085t",
+          "name": "Ventral whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 7.5,
+            "Y": 7.5,
+            "Z": 7.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 160.5,
+            "Y": 192,
+            "Z": -342
+          },
+          "to": {
+            "X": 127.5,
+            "Y": 282,
+            "Z": -429
+          },
+          "segments": 3
+        },
+        {
+          "id": "ptp5u76dg",
+          "name": "Ventral whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 7.5,
+            "Y": 7.5,
+            "Z": 7.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -82.5,
+            "Y": 192,
+            "Z": -342
+          },
+          "to": {
+            "X": -115.5,
+            "Y": 282,
+            "Z": -429
+          },
+          "segments": 3
+        },
+        {
+          "id": "pt06o31f2",
+          "name": "Ventral whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 7.5,
+            "Y": 7.5,
+            "Z": 7.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -427.5,
+            "Y": 192,
+            "Z": -312
+          },
+          "to": {
+            "X": -460.5,
+            "Y": 282,
+            "Z": -399
+          },
+          "segments": 3
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arc4z3lpio",
+          "name": "PointDefenceDorsal",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc6xprmqr",
+          "name": "PointDefenceVentral",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 1,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc5bljv3x",
+          "name": "PointDefenceDorsal2",
+          "dir": "Custom",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        }
+      ],
+      "pins": [
+        {
+          "arcId": "arc4z3lpio",
+          "Location": {
+            "X": 457.5,
+            "Y": 0,
+            "Z": 132
+          }
+        },
+        {
+          "arcId": "arc6xprmqr",
+          "Location": {
+            "X": -82.5,
+            "Y": 0,
+            "Z": -345
+          }
+        },
+        {
+          "arcId": "arc5bljv3x",
+          "Location": {
+            "X": -480.28,
+            "Y": 0.469,
+            "Z": 125.362
+          }
+        }
+      ],
+      "engines": [
+        {
+          "id": "enyfjr2as",
+          "name": "Main",
+          "enabled": true,
+          "body": "bd52kb24s",
+          "Y": 0,
+          "Z": 0,
+          "length": 160,
+          "width": 170,
+          "height": 170,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null,
+      "meshes": [
+        {
+          "id": "ms7y0pssh",
+          "name": "Drive skid",
+          "V": [
+            -36,
+            75,
+            -7.62,
+            201,
+            69,
+            -26.58,
+            201,
+            -75,
+            -26.58,
+            -201,
+            -75,
+            5.58,
+            -201,
+            18,
+            5.58,
+            201,
+            -75,
+            -5.58,
+            201,
+            69,
+            -5.58,
+            -36,
+            75,
+            13.38,
+            -201,
+            18,
+            26.58,
+            -201,
+            -75,
+            26.58
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            [
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            [
+              1,
+              0,
+              7,
+              6
+            ],
+            [
+              0,
+              4,
+              8,
+              7
+            ],
+            [
+              4,
+              3,
+              9,
+              8
+            ],
+            [
+              3,
+              2,
+              5,
+              9
+            ],
+            [
+              2,
+              1,
+              6,
+              5
+            ]
+          ],
+          "size": {
+            "X": 402,
+            "Y": 150,
+            "Z": 53.16
+          },
+          "tris": 16,
+          "open": 0
+        },
+        {
+          "id": "ms0bwx4ym",
+          "name": "Rack shelf",
+          "V": [
+            210,
+            79.5,
+            -13.5,
+            324,
+            -76.5,
+            -13.5,
+            -324,
+            -79.5,
+            -13.5,
+            -324,
+            73.5,
+            -13.5,
+            186,
+            79.5,
+            -13.5,
+            -324,
+            -79.5,
+            13.5,
+            324,
+            -76.5,
+            13.5,
+            210,
+            79.5,
+            13.5,
+            186,
+            79.5,
+            13.5,
+            -324,
+            73.5,
+            13.5
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            [
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            [
+              1,
+              0,
+              7,
+              6
+            ],
+            [
+              0,
+              4,
+              8,
+              7
+            ],
+            [
+              4,
+              3,
+              9,
+              8
+            ],
+            [
+              3,
+              2,
+              5,
+              9
+            ],
+            [
+              2,
+              1,
+              6,
+              5
+            ]
+          ],
+          "size": {
+            "X": 648,
+            "Y": 159,
+            "Z": 27
+          },
+          "tris": 16,
+          "open": 0
+        },
+        {
+          "id": "msczaqmdl",
+          "name": "Shelf lip",
+          "V": [
+            -45.75,
+            80.25,
+            -24,
+            68.25,
+            -77.25,
+            -24,
+            -68.25,
+            -80.25,
+            -24,
+            -68.25,
+            80.25,
+            -24,
+            -68.25,
+            -80.25,
+            24,
+            68.25,
+            -77.25,
+            24,
+            -45.75,
+            80.25,
+            24,
+            -68.25,
+            80.25,
+            24
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              4,
+              5,
+              6,
+              7
+            ],
+            [
+              1,
+              0,
+              6,
+              5
+            ],
+            [
+              0,
+              3,
+              7,
+              6
+            ],
+            [
+              3,
+              2,
+              4,
+              7
+            ],
+            [
+              2,
+              1,
+              5,
+              4
+            ]
+          ],
+          "size": {
+            "X": 136.5,
+            "Y": 160.5,
+            "Z": 48
+          },
+          "tris": 12,
+          "open": 0
+        },
+        {
+          "id": "msurby7t8",
+          "name": "Rack bulkhead",
+          "V": [
+            -34.5,
+            72,
+            -73.5,
+            55.5,
+            -69,
+            -73.5,
+            -55.5,
+            -72,
+            -73.5,
+            -55.5,
+            72,
+            -73.5,
+            -55.5,
+            -72,
+            73.5,
+            55.5,
+            -69,
+            73.5,
+            -34.5,
+            72,
+            73.5,
+            -55.5,
+            72,
+            73.5
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              4,
+              5,
+              6,
+              7
+            ],
+            [
+              1,
+              0,
+              6,
+              5
+            ],
+            [
+              0,
+              3,
+              7,
+              6
+            ],
+            [
+              3,
+              2,
+              4,
+              7
+            ],
+            [
+              2,
+              1,
+              5,
+              4
+            ]
+          ],
+          "size": {
+            "X": 111,
+            "Y": 144,
+            "Z": 147
+          },
+          "tris": 12,
+          "open": 0
+        },
+        {
+          "id": "ms8gx4m9c",
+          "name": "Ballast tank",
+          "V": [
+            0,
+            0,
+            63,
+            37.03,
+            0,
+            50.97,
+            26.18,
+            26.18,
+            50.97,
+            59.92,
+            0,
+            19.47,
+            42.37,
+            42.37,
+            19.47,
+            59.92,
+            0,
+            -19.47,
+            42.37,
+            42.37,
+            -19.47,
+            37.03,
+            0,
+            -50.97,
+            26.18,
+            26.18,
+            -50.97,
+            0,
+            0,
+            -63,
+            0,
+            37.03,
+            50.97,
+            0,
+            59.92,
+            19.47,
+            0,
+            59.92,
+            -19.47,
+            0,
+            37.03,
+            -50.97,
+            -26.18,
+            26.18,
+            50.97,
+            -42.37,
+            42.37,
+            19.47,
+            -42.37,
+            42.37,
+            -19.47,
+            -26.18,
+            26.18,
+            -50.97,
+            -37.03,
+            0,
+            50.97,
+            -59.92,
+            0,
+            19.47,
+            -59.92,
+            0,
+            -19.47,
+            -37.03,
+            0,
+            -50.97,
+            -26.18,
+            -26.18,
+            50.97,
+            -42.37,
+            -42.37,
+            19.47,
+            -42.37,
+            -42.37,
+            -19.47,
+            -26.18,
+            -26.18,
+            -50.97,
+            0,
+            -37.03,
+            50.97,
+            0,
+            -59.92,
+            19.47,
+            0,
+            -59.92,
+            -19.47,
+            0,
+            -37.03,
+            -50.97,
+            26.18,
+            -26.18,
+            50.97,
+            42.37,
+            -42.37,
+            19.47,
+            42.37,
+            -42.37,
+            -19.47,
+            26.18,
+            -26.18,
+            -50.97
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2
+            ],
+            [
+              1,
+              3,
+              4,
+              2
+            ],
+            [
+              3,
+              5,
+              6,
+              4
+            ],
+            [
+              5,
+              7,
+              8,
+              6
+            ],
+            [
+              9,
+              8,
+              7
+            ],
+            [
+              0,
+              2,
+              10
+            ],
+            [
+              2,
+              4,
+              11,
+              10
+            ],
+            [
+              4,
+              6,
+              12,
+              11
+            ],
+            [
+              6,
+              8,
+              13,
+              12
+            ],
+            [
+              9,
+              13,
+              8
+            ],
+            [
+              0,
+              10,
+              14
+            ],
+            [
+              10,
+              11,
+              15,
+              14
+            ],
+            [
+              11,
+              12,
+              16,
+              15
+            ],
+            [
+              12,
+              13,
+              17,
+              16
+            ],
+            [
+              9,
+              17,
+              13
+            ],
+            [
+              0,
+              14,
+              18
+            ],
+            [
+              14,
+              15,
+              19,
+              18
+            ],
+            [
+              15,
+              16,
+              20,
+              19
+            ],
+            [
+              16,
+              17,
+              21,
+              20
+            ],
+            [
+              9,
+              21,
+              17
+            ],
+            [
+              0,
+              18,
+              22
+            ],
+            [
+              18,
+              19,
+              23,
+              22
+            ],
+            [
+              19,
+              20,
+              24,
+              23
+            ],
+            [
+              20,
+              21,
+              25,
+              24
+            ],
+            [
+              9,
+              25,
+              21
+            ],
+            [
+              0,
+              22,
+              26
+            ],
+            [
+              22,
+              23,
+              27,
+              26
+            ],
+            [
+              23,
+              24,
+              28,
+              27
+            ],
+            [
+              24,
+              25,
+              29,
+              28
+            ],
+            [
+              9,
+              29,
+              25
+            ],
+            [
+              0,
+              26,
+              30
+            ],
+            [
+              26,
+              27,
+              31,
+              30
+            ],
+            [
+              27,
+              28,
+              32,
+              31
+            ],
+            [
+              28,
+              29,
+              33,
+              32
+            ],
+            [
+              9,
+              33,
+              29
+            ],
+            [
+              0,
+              30,
+              1
+            ],
+            [
+              30,
+              31,
+              3,
+              1
+            ],
+            [
+              31,
+              32,
+              5,
+              3
+            ],
+            [
+              32,
+              33,
+              7,
+              5
+            ],
+            [
+              9,
+              7,
+              33
+            ]
+          ],
+          "size": {
+            "X": 119.83,
+            "Y": 119.83,
+            "Z": 126
+          },
+          "tris": 64,
+          "open": 0
+        },
+        {
+          "id": "msaiz87fz",
+          "name": "Radome",
+          "V": [
+            0,
+            0,
+            27,
+            19.09,
+            0,
+            19.09,
+            9.55,
+            16.53,
+            19.09,
+            27,
+            0,
+            0,
+            13.5,
+            23.38,
+            0,
+            19.09,
+            0,
+            -19.09,
+            9.55,
+            16.53,
+            -19.09,
+            0,
+            0,
+            -27,
+            -9.55,
+            16.53,
+            19.09,
+            -13.5,
+            23.38,
+            0,
+            -9.55,
+            16.53,
+            -19.09,
+            -19.09,
+            0,
+            19.09,
+            -27,
+            0,
+            0,
+            -19.09,
+            0,
+            -19.09,
+            -9.55,
+            -16.53,
+            19.09,
+            -13.5,
+            -23.38,
+            0,
+            -9.55,
+            -16.53,
+            -19.09,
+            9.55,
+            -16.53,
+            19.09,
+            13.5,
+            -23.38,
+            0,
+            9.55,
+            -16.53,
+            -19.09
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2
+            ],
+            [
+              1,
+              3,
+              4,
+              2
+            ],
+            [
+              3,
+              5,
+              6,
+              4
+            ],
+            [
+              7,
+              6,
+              5
+            ],
+            [
+              0,
+              2,
+              8
+            ],
+            [
+              2,
+              4,
+              9,
+              8
+            ],
+            [
+              4,
+              6,
+              10,
+              9
+            ],
+            [
+              7,
+              10,
+              6
+            ],
+            [
+              0,
+              8,
+              11
+            ],
+            [
+              8,
+              9,
+              12,
+              11
+            ],
+            [
+              9,
+              10,
+              13,
+              12
+            ],
+            [
+              7,
+              13,
+              10
+            ],
+            [
+              0,
+              11,
+              14
+            ],
+            [
+              11,
+              12,
+              15,
+              14
+            ],
+            [
+              12,
+              13,
+              16,
+              15
+            ],
+            [
+              7,
+              16,
+              13
+            ],
+            [
+              0,
+              14,
+              17
+            ],
+            [
+              14,
+              15,
+              18,
+              17
+            ],
+            [
+              15,
+              16,
+              19,
+              18
+            ],
+            [
+              7,
+              19,
+              16
+            ],
+            [
+              0,
+              17,
+              1
+            ],
+            [
+              17,
+              18,
+              3,
+              1
+            ],
+            [
+              18,
+              19,
+              5,
+              3
+            ],
+            [
+              7,
+              5,
+              19
+            ]
+          ],
+          "size": {
+            "X": 54,
+            "Y": 46.77,
+            "Z": 54
+          },
+          "tris": 36,
+          "open": 0
+        },
+        {
+          "id": "msdts092i",
+          "name": "Arm platform",
+          "V": [
+            99,
+            -76.5,
+            11.7,
+            -204,
+            -76.5,
+            11.7,
+            -261,
+            -19.5,
+            -5.4,
+            -288,
+            22.5,
+            -18,
+            -249,
+            55.5,
+            -27.9,
+            -111,
+            76.5,
+            -34.2,
+            201,
+            76.5,
+            -34.2,
+            288,
+            -31.5,
+            -1.8,
+            -261,
+            -19.5,
+            17.1,
+            -204,
+            -76.5,
+            34.2,
+            99,
+            -76.5,
+            34.2,
+            288,
+            -31.5,
+            20.7,
+            201,
+            76.5,
+            -11.7,
+            -111,
+            76.5,
+            -11.7,
+            -249,
+            55.5,
+            -5.4,
+            -288,
+            22.5,
+            4.5
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            [
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15
+            ],
+            [
+              1,
+              0,
+              10,
+              9
+            ],
+            [
+              0,
+              7,
+              11,
+              10
+            ],
+            [
+              7,
+              6,
+              12,
+              11
+            ],
+            [
+              6,
+              5,
+              13,
+              12
+            ],
+            [
+              5,
+              4,
+              14,
+              13
+            ],
+            [
+              4,
+              3,
+              15,
+              14
+            ],
+            [
+              3,
+              2,
+              8,
+              15
+            ],
+            [
+              2,
+              1,
+              9,
+              8
+            ]
+          ],
+          "size": {
+            "X": 576,
+            "Y": 153,
+            "Z": 68.4
+          },
+          "tris": 28,
+          "open": 0
+        },
+        {
+          "id": "msody1abf",
+          "name": "Upper arm",
+          "V": [
+            -78,
+            -16.5,
+            63,
+            -69,
+            -16.5,
+            27,
+            -45,
+            -16.5,
+            -3,
+            51,
+            -16.5,
+            -93,
+            78,
+            -16.5,
+            -90,
+            75,
+            -16.5,
+            -60,
+            -3,
+            -16.5,
+            39,
+            -24,
+            -16.5,
+            84,
+            -48,
+            -16.5,
+            93,
+            -45,
+            16.5,
+            -3,
+            -69,
+            16.5,
+            27,
+            -78,
+            16.5,
+            63,
+            -48,
+            16.5,
+            93,
+            -24,
+            16.5,
+            84,
+            -3,
+            16.5,
+            39,
+            75,
+            16.5,
+            -60,
+            78,
+            16.5,
+            -90,
+            51,
+            16.5,
+            -93
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            [
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ],
+            [
+              9,
+              2,
+              1,
+              10
+            ],
+            [
+              17,
+              3,
+              2,
+              9
+            ],
+            [
+              16,
+              4,
+              3,
+              17
+            ],
+            [
+              15,
+              5,
+              4,
+              16
+            ],
+            [
+              14,
+              6,
+              5,
+              15
+            ],
+            [
+              13,
+              7,
+              6,
+              14
+            ],
+            [
+              12,
+              8,
+              7,
+              13
+            ],
+            [
+              11,
+              0,
+              8,
+              12
+            ],
+            [
+              10,
+              1,
+              0,
+              11
+            ]
+          ],
+          "size": {
+            "X": 156,
+            "Y": 33,
+            "Z": 186
+          },
+          "tris": 32,
+          "open": 0
+        }
+      ],
+      "base": null,
+      "shipDesigner": {
+        "deships": "C:\\Users\\caele\\OneDrive\\Desktop\\Project\\Derelict Empires\\Derelict_Empires_Ships.deships",
+        "ship": "Diktat_Mid_Line_Freighter_02",
+        "open": true,
+        "sidecar": true
+      },
+      "exportPath": "C:\\Users\\caele\\OneDrive\\Desktop\\Project\\Derelict Empires\\Derelict_Empires_Hyperborea\\Derelict_Empires\\Content\\assets\\Meshes\\Ship_Meshes\\Diktat_Mid_Line_Freighter_02\\Diktat_Mid_Line_Freighter_02.glb"
+    }
+  ]
+}

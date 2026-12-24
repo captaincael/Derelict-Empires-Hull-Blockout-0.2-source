@@ -1,0 +1,3908 @@
+{
+  "format": "de-hull-blockout",
+  "version": 2,
+  "settings": {
+    "gridUnit": 40,
+    "sizeUnits": {
+      "Small_Weapon": 1,
+      "Medium_Weapon": 2,
+      "Large_Weapon": 4,
+      "Huge_Weapon": 8
+    },
+    "socketDepth": 0.5,
+    "rim": 0.2,
+    "spacing": 20,
+    "maxTilt": 70,
+    "flatness": 0.04,
+    "sampleStep": 40,
+    "rayStep": 15,
+    "minCoverage": 0.25,
+    "platformPenalty": 0.08,
+    "turretHeight": 0.35,
+    "turretRadius": 0.6,
+    "blockByHardpoints": true,
+    "autoSolve": true,
+    "triBudget": {
+      "Frigate": 1000,
+      "Destroyer": 2000,
+      "Cruiser": 2500,
+      "Battlecruiser": 3600,
+      "Battleship": 4000,
+      "Industrial": 2000,
+      "Carrier": 12000,
+      "Dreadnought": 6000,
+      "Titan": 15000,
+      "Other": 3000
+    }
+  },
+  "hulls": [
+    {
+      "id": "hullbw6two2",
+      "name": "Diktat Mid-Line Cruiser 02B",
+      "sides": 8,
+      "notes": "Magino Diktat. Mid-line cruiser, after Ships_MD_sketch_03 'Mid-Line Cruiser 02' B. The underside and stern face aren't in the sketch and are guesses.",
+      "class": "Cruiser",
+      "symmetric": true,
+      "followSpine": false,
+      "stations": [
+        {
+          "id": "stol85rwq",
+          "x": 1430,
+          "z": -5.5,
+          "y": 0,
+          "w": 88,
+          "h": 82.5,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.4,
+              1
+            ],
+            [
+              1,
+              0.15
+            ],
+            [
+              0.9,
+              -0.5
+            ],
+            [
+              0.58,
+              -1
+            ]
+          ]
+        },
+        {
+          "id": "sti0fbtbc",
+          "x": 1127.5,
+          "z": 16.5,
+          "y": 0,
+          "w": 242,
+          "h": 192.5,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.4,
+              1
+            ],
+            [
+              1,
+              0.15
+            ],
+            [
+              0.9,
+              -0.5
+            ],
+            [
+              0.58,
+              -1
+            ]
+          ]
+        },
+        {
+          "id": "stvmrkxel",
+          "x": 880,
+          "z": 27.5,
+          "y": 0,
+          "w": 258.5,
+          "h": 220,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.4,
+              1
+            ],
+            [
+              1,
+              0.15
+            ],
+            [
+              0.9,
+              -0.5
+            ],
+            [
+              0.58,
+              -1
+            ]
+          ]
+        },
+        {
+          "id": "stcozg16z",
+          "x": 577.5,
+          "z": 11,
+          "y": 0,
+          "w": 236.5,
+          "h": 181.5,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.4,
+              1
+            ],
+            [
+              1,
+              0.15
+            ],
+            [
+              0.9,
+              -0.5
+            ],
+            [
+              0.58,
+              -1
+            ]
+          ]
+        },
+        {
+          "id": "stxcfoz9t",
+          "x": -220,
+          "z": 5.5,
+          "y": 0,
+          "w": 236.5,
+          "h": 165,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.4,
+              1
+            ],
+            [
+              1,
+              0.15
+            ],
+            [
+              0.9,
+              -0.5
+            ],
+            [
+              0.58,
+              -1
+            ]
+          ]
+        },
+        {
+          "id": "str74vit1",
+          "x": -577.5,
+          "z": 22,
+          "y": 0,
+          "w": 220,
+          "h": 165,
+          "top": 1,
+          "bottom": 1,
+          "pitch": 0,
+          "shape": "custom",
+          "pts": [
+            [
+              0.4,
+              1
+            ],
+            [
+              1,
+              0.15
+            ],
+            [
+              0.9,
+              -0.5
+            ],
+            [
+              0.58,
+              -1
+            ]
+          ]
+        }
+      ],
+      "style": {
+        "length": 1,
+        "beam": 1,
+        "height": 1,
+        "bowSharp": 0,
+        "sternBlunt": 0,
+        "hook": 0,
+        "sag": 0,
+        "fullness": 0,
+        "pinchTop": 0,
+        "pinchBottom": 0
+      },
+      "bodies": [
+        {
+          "id": "bdrglh2h1",
+          "name": "Dorsal mantle",
+          "kind": "pod",
+          "sides": 8,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": 247.5,
+            "Y": 0,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "st825ag4w",
+              "x": 495,
+              "z": 121,
+              "y": 0,
+              "w": 214.5,
+              "h": 55,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.42,
+                  1
+                ],
+                [
+                  1,
+                  -0.2
+                ],
+                [
+                  0.98,
+                  -0.6
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stttq14ew",
+              "x": 357.5,
+              "z": 123.75,
+              "y": 0,
+              "w": 286,
+              "h": 88,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.42,
+                  1
+                ],
+                [
+                  1,
+                  -0.2
+                ],
+                [
+                  0.98,
+                  -0.6
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stlqxiixs",
+              "x": 0,
+              "z": 123.75,
+              "y": 0,
+              "w": 390.5,
+              "h": 110,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.42,
+                  1
+                ],
+                [
+                  1,
+                  -0.2
+                ],
+                [
+                  0.98,
+                  -0.6
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "st7gk3nm9",
+              "x": -302.5,
+              "z": 115.5,
+              "y": 0,
+              "w": 467.5,
+              "h": 115.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.42,
+                  1
+                ],
+                [
+                  1,
+                  -0.2
+                ],
+                [
+                  0.98,
+                  -0.6
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stj684ycp",
+              "x": -478.5,
+              "z": 104.5,
+              "y": 0,
+              "w": 489.5,
+              "h": 104.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.42,
+                  1
+                ],
+                [
+                  1,
+                  -0.2
+                ],
+                [
+                  0.98,
+                  -0.6
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bdm364ws2",
+          "name": "Bridge pod",
+          "kind": "pod",
+          "sides": 8,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -330,
+            "Y": 0,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "sts8efc5o",
+              "x": 346.5,
+              "z": 231,
+              "y": 0,
+              "w": 159.5,
+              "h": 71.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.6,
+                  1
+                ],
+                [
+                  1,
+                  0.2
+                ],
+                [
+                  0.94,
+                  -0.5
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stciehvnq",
+              "x": 302.5,
+              "z": 236.5,
+              "y": 0,
+              "w": 225.5,
+              "h": 110,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.6,
+                  1
+                ],
+                [
+                  1,
+                  0.2
+                ],
+                [
+                  0.94,
+                  -0.5
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stm0ckeq5",
+              "x": 0,
+              "z": 242,
+              "y": 0,
+              "w": 280.5,
+              "h": 132,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.6,
+                  1
+                ],
+                [
+                  1,
+                  0.2
+                ],
+                [
+                  0.94,
+                  -0.5
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stgk196h8",
+              "x": -385,
+              "z": 220,
+              "y": 0,
+              "w": 242,
+              "h": 110,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.6,
+                  1
+                ],
+                [
+                  1,
+                  0.2
+                ],
+                [
+                  0.94,
+                  -0.5
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "st7tekb71",
+              "x": -539,
+              "z": 200.75,
+              "y": 0,
+              "w": 137.5,
+              "h": 55,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.6,
+                  1
+                ],
+                [
+                  1,
+                  0.2
+                ],
+                [
+                  0.94,
+                  -0.5
+                ],
+                [
+                  0.6,
+                  -1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bdztwftz3",
+          "name": "Bridge windows",
+          "kind": "pod",
+          "sides": 4,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -19.25,
+            "Y": 0,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "stsrhrrjn",
+              "x": 46.75,
+              "z": 220,
+              "y": 0,
+              "w": 159.5,
+              "h": 22,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "st04ks6qo",
+              "x": 0,
+              "z": 220,
+              "y": 0,
+              "w": 236.5,
+              "h": 22,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stjkc6lux",
+              "x": -123.75,
+              "z": 220,
+              "y": 0,
+              "w": 264,
+              "h": 22,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  -1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bdpkyipe7",
+          "name": "Tail",
+          "kind": "pod",
+          "sides": 8,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -990,
+            "Y": 0,
+            "Z": 0
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "st888icuq",
+              "x": 517,
+              "z": 38.5,
+              "y": 0,
+              "w": 368.5,
+              "h": 253,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.46,
+                  1
+                ],
+                [
+                  1,
+                  0.45
+                ],
+                [
+                  1,
+                  -0.45
+                ],
+                [
+                  0.46,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stznze498",
+              "x": 451,
+              "z": 38.5,
+              "y": 0,
+              "w": 412.5,
+              "h": 286,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.46,
+                  1
+                ],
+                [
+                  1,
+                  0.45
+                ],
+                [
+                  1,
+                  -0.45
+                ],
+                [
+                  0.46,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stpeha0ez",
+              "x": 0,
+              "z": 33,
+              "y": 0,
+              "w": 368.5,
+              "h": 258.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.46,
+                  1
+                ],
+                [
+                  1,
+                  0.45
+                ],
+                [
+                  1,
+                  -0.45
+                ],
+                [
+                  0.46,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stajnuke8",
+              "x": -330,
+              "z": 5.5,
+              "y": 0,
+              "w": 269.5,
+              "h": 187,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.46,
+                  1
+                ],
+                [
+                  1,
+                  0.45
+                ],
+                [
+                  1,
+                  -0.45
+                ],
+                [
+                  0.46,
+                  -1
+                ]
+              ]
+            },
+            {
+              "id": "stfsvgg74",
+              "x": -440,
+              "z": -11,
+              "y": 0,
+              "w": 209,
+              "h": 137.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "custom",
+              "pts": [
+                [
+                  0.46,
+                  1
+                ],
+                [
+                  1,
+                  0.45
+                ],
+                [
+                  1,
+                  -0.45
+                ],
+                [
+                  0.46,
+                  -1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bddt1d6lw",
+          "name": "Engine pod",
+          "kind": "pod",
+          "sides": 10,
+          "symmetric": true,
+          "followSpine": false,
+          "pos": {
+            "X": -418,
+            "Y": 327.25,
+            "Z": 13.75
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "stations": [
+            {
+              "id": "staw1jybv",
+              "x": 385,
+              "z": 0,
+              "y": 0,
+              "w": 115.5,
+              "h": 115.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stnlj3qky",
+              "x": 319,
+              "z": 0,
+              "y": 0,
+              "w": 165,
+              "h": 165,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stywmd94m",
+              "x": 231,
+              "z": 0,
+              "y": 0,
+              "w": 165,
+              "h": 165,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "std5sdr2b",
+              "x": 214.5,
+              "z": 0,
+              "y": 0,
+              "w": 242,
+              "h": 242,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st0onrz12",
+              "x": 0,
+              "z": 0,
+              "y": 0,
+              "w": 242,
+              "h": 242,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "stb0y41po",
+              "x": -19.25,
+              "z": 0,
+              "y": 0,
+              "w": 209,
+              "h": 209,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st2xbmtso",
+              "x": -110,
+              "z": 0,
+              "y": 0,
+              "w": 170.5,
+              "h": 170.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            },
+            {
+              "id": "st7woymdd",
+              "x": -181.5,
+              "z": 0,
+              "y": 0,
+              "w": 82.5,
+              "h": 82.5,
+              "top": 1,
+              "bottom": 1,
+              "pitch": 0,
+              "shape": "poly",
+              "pts": null
+            }
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "ptwz7b4gg",
+          "name": "Nose gun, centre",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 16.5,
+            "Y": 16.5,
+            "Z": 16.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": "",
+          "from": {
+            "X": 1397,
+            "Y": 0,
+            "Z": -27.5
+          },
+          "to": {
+            "X": 1754.5,
+            "Y": 0,
+            "Z": -27.5
+          },
+          "segments": 6
+        },
+        {
+          "id": "ptcribys3",
+          "name": "Nose guns",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 16.5,
+            "Y": 16.5,
+            "Z": 16.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "from": {
+            "X": 1397,
+            "Y": 27.5,
+            "Z": 11
+          },
+          "to": {
+            "X": 1820.5,
+            "Y": 27.5,
+            "Z": 11
+          },
+          "segments": 6
+        },
+        {
+          "id": "ptj8z0lok",
+          "name": "Merged Shoulder housing",
+          "kind": "mesh",
+          "mesh": "msykna4ml",
+          "pos": {
+            "X": 900.63,
+            "Y": 0,
+            "Z": 145.44
+          },
+          "size": {
+            "X": 371.25,
+            "Y": 137.5,
+            "Z": 61.13
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptc5iy50m",
+          "name": "Cheek blister",
+          "kind": "sponson",
+          "pos": {
+            "X": 1017.5,
+            "Y": 115.5,
+            "Z": 33
+          },
+          "size": {
+            "X": 165,
+            "Y": 38.5,
+            "Z": 44
+          },
+          "taperX": 0.7,
+          "taperY": 0.7,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "ptvl179wj",
+          "name": "Merged Mantle channel",
+          "kind": "mesh",
+          "mesh": "msh16grvv",
+          "pos": {
+            "X": 137.5,
+            "Y": 0,
+            "Z": 188.38
+          },
+          "size": {
+            "X": 302.5,
+            "Y": 93.5,
+            "Z": 46.75
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": ""
+        },
+        {
+          "id": "ptqeav2cf",
+          "name": "Merged Bridge neck",
+          "kind": "mesh",
+          "mesh": "msp2a6bqy",
+          "pos": {
+            "X": -192.5,
+            "Y": 0,
+            "Z": 170.5
+          },
+          "size": {
+            "X": 302.5,
+            "Y": 214.5,
+            "Z": 66
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptod0cdor",
+          "name": "Bridge hatch",
+          "kind": "cylinder",
+          "pos": {
+            "X": -429,
+            "Y": -38.5,
+            "Z": 302.5
+          },
+          "size": {
+            "X": 22,
+            "Y": 60.5,
+            "Z": 60.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 90,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": false,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 1,
+          "segments": 8
+        },
+        {
+          "id": "ptu751hkc",
+          "name": "Tail whips",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 11,
+            "Y": 11,
+            "Z": 11
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -1402.5,
+            "Y": 77,
+            "Z": 22
+          },
+          "to": {
+            "X": -1556.5,
+            "Y": 77,
+            "Z": 22
+          },
+          "segments": 3
+        },
+        {
+          "id": "ptr84md1j",
+          "name": "Tail pipes",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 24.75,
+            "Y": 24.75,
+            "Z": 24.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": -439,
+            "Y": 156.7,
+            "Z": 147.9
+          },
+          "to": {
+            "X": -672.8,
+            "Y": 167.7,
+            "Z": 131.4
+          },
+          "segments": 4
+        },
+        {
+          "id": "pt4skxpis",
+          "name": "Tail vent",
+          "kind": "box",
+          "pos": {
+            "X": -1141.25,
+            "Y": 159.5,
+            "Z": 16.5
+          },
+          "size": {
+            "X": 93.5,
+            "Y": 27.5,
+            "Z": 27.5
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "pt3wwdxrw",
+          "name": "Merged Pod bands 1",
+          "kind": "mesh",
+          "mesh": "msa26lvhw",
+          "pos": {
+            "X": -266.75,
+            "Y": 305.49,
+            "Z": 13.75
+          },
+          "size": {
+            "X": 117.17,
+            "Y": 310.27,
+            "Z": 253.69
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptcq3hxys",
+          "name": "Merged Pod bands 2",
+          "kind": "mesh",
+          "mesh": "mswklhkc1",
+          "pos": {
+            "X": -423.5,
+            "Y": 302.41,
+            "Z": 13.75
+          },
+          "size": {
+            "X": 163.76,
+            "Y": 316.43,
+            "Z": 253.69
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptticamlq",
+          "name": "Feed conduit",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 55,
+            "Y": 55,
+            "Z": 55
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": 572,
+            "Y": 126.5,
+            "Z": 22
+          },
+          "to": {
+            "X": -88,
+            "Y": 308,
+            "Z": 16.5
+          },
+          "segments": 6
+        },
+        {
+          "id": "ptheackl2",
+          "name": "Root machinery 1",
+          "kind": "box",
+          "pos": {
+            "X": 554.5,
+            "Y": 154,
+            "Z": 44
+          },
+          "size": {
+            "X": 88,
+            "Y": 49.5,
+            "Z": 41.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 15.4,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "ptld29jvz",
+          "name": "Root machinery 2",
+          "kind": "box",
+          "pos": {
+            "X": 439,
+            "Y": 185.625,
+            "Z": 44
+          },
+          "size": {
+            "X": 88,
+            "Y": 49.5,
+            "Z": 41.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 15.4,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "pt39xsb82",
+          "name": "Root machinery 4",
+          "kind": "box",
+          "pos": {
+            "X": 150,
+            "Y": 248.875,
+            "Z": 44
+          },
+          "size": {
+            "X": 88,
+            "Y": 49.5,
+            "Z": 41.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 15.4,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "ptplyvt7p",
+          "name": "Root machinery 5",
+          "kind": "box",
+          "pos": {
+            "X": 23.5,
+            "Y": 280.5,
+            "Z": 44
+          },
+          "size": {
+            "X": 88,
+            "Y": 49.5,
+            "Z": 41.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 15.4,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": ""
+        },
+        {
+          "id": "ptefj16og",
+          "name": "Main wing",
+          "kind": "mesh",
+          "mesh": "msuiyxgq0",
+          "pos": {
+            "X": 306.63,
+            "Y": 323.13,
+            "Z": 6.81
+          },
+          "size": {
+            "X": 932.25,
+            "Y": 426.25,
+            "Z": 83.19
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptxh2g7z3",
+          "name": "Main wing, lower sheet",
+          "kind": "mesh",
+          "mesh": "ms89wk5qr",
+          "pos": {
+            "X": 649,
+            "Y": 462,
+            "Z": -38.77
+          },
+          "size": {
+            "X": 638,
+            "Y": 396,
+            "Z": 78.65
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptahhfi3v",
+          "name": "Wing capsule",
+          "kind": "cylinder",
+          "pos": {
+            "X": 462,
+            "Y": 484,
+            "Z": -16.5
+          },
+          "size": {
+            "X": 176,
+            "Y": 30.25,
+            "Z": 30.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": -20,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 1,
+          "segments": 6
+        },
+        {
+          "id": "ptnn4p4n0",
+          "name": "Wing claws 1",
+          "kind": "cylinder",
+          "pos": {
+            "X": 374,
+            "Y": 272.25,
+            "Z": 44
+          },
+          "size": {
+            "X": 231,
+            "Y": 38.5,
+            "Z": 24.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": -6,
+            "Yaw": 84,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 0,
+          "segments": 4
+        },
+        {
+          "id": "pt6fc2znd",
+          "name": "Wing claws 2",
+          "kind": "cylinder",
+          "pos": {
+            "X": 291.5,
+            "Y": 283.25,
+            "Z": 44
+          },
+          "size": {
+            "X": 231,
+            "Y": 38.5,
+            "Z": 24.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": -6,
+            "Yaw": 84,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 0,
+          "segments": 4
+        },
+        {
+          "id": "pt6nao4bb",
+          "name": "Wing claws 3",
+          "kind": "cylinder",
+          "pos": {
+            "X": 209,
+            "Y": 264.25,
+            "Z": 44
+          },
+          "size": {
+            "X": 231,
+            "Y": 38.5,
+            "Z": 24.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": -6,
+            "Yaw": 84,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Detail",
+          "group": "",
+          "radius2": 0,
+          "segments": 4
+        },
+        {
+          "id": "pt1kc4e09",
+          "name": "Wing whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "size": {
+            "X": 13.75,
+            "Y": 13.75,
+            "Z": 13.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 385,
+            "Y": 495,
+            "Z": -16.5
+          },
+          "to": {
+            "X": 11,
+            "Y": 723.25,
+            "Z": -93.5
+          },
+          "segments": 3
+        },
+        {
+          "id": "pt84g0k8d",
+          "name": "Winglet",
+          "kind": "mesh",
+          "mesh": "msd5l02tx",
+          "pos": {
+            "X": 1082.13,
+            "Y": 249.13,
+            "Z": 11.280000000000001
+          },
+          "size": {
+            "X": 772.75,
+            "Y": 272.25,
+            "Z": 278.3
+          },
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": ""
+        },
+        {
+          "id": "ptzyl0g97",
+          "name": "Winglet yoke",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": -20
+          },
+          "size": {
+            "X": 35.75,
+            "Y": 35.75,
+            "Z": 35.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": 990,
+            "Y": 99,
+            "Z": 7.5
+          },
+          "to": {
+            "X": 1017.5,
+            "Y": 275,
+            "Z": 21.25
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptmv28z0j",
+          "name": "Winglet yoke, aft",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": -19
+          },
+          "size": {
+            "X": 30.25,
+            "Y": 30.25,
+            "Z": 30.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Structure",
+          "group": "",
+          "from": {
+            "X": 737,
+            "Y": 99,
+            "Z": 19.5
+          },
+          "to": {
+            "X": 869,
+            "Y": 286,
+            "Z": 63.5
+          },
+          "segments": 4
+        },
+        {
+          "id": "ptlpt65ed",
+          "name": "Yoke brace",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": 0,
+            "Z": -15
+          },
+          "size": {
+            "X": 19.25,
+            "Y": 19.25,
+            "Z": 19.25
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 866.25,
+            "Y": 110,
+            "Z": 1.5
+          },
+          "to": {
+            "X": 968,
+            "Y": 269.5,
+            "Z": 45.5
+          },
+          "segments": 3
+        },
+        {
+          "id": "pt97g4dql",
+          "name": "Winglet whip",
+          "kind": "strut",
+          "pos": {
+            "X": 0,
+            "Y": -124,
+            "Z": 7
+          },
+          "size": {
+            "X": 13.75,
+            "Y": 13.75,
+            "Z": 13.75
+          },
+          "taperX": 1,
+          "taperY": 1,
+          "sweep": 0,
+          "rot": {
+            "Pitch": 0,
+            "Yaw": 0,
+            "Roll": 0
+          },
+          "mirror": true,
+          "layer": "Greebles",
+          "group": "",
+          "from": {
+            "X": 1045,
+            "Y": 349,
+            "Z": 1.5
+          },
+          "to": {
+            "X": 698.5,
+            "Y": 687.25,
+            "Z": -42.5
+          },
+          "segments": 3
+        }
+      ],
+      "arcs": [
+        {
+          "id": "arc1lduudn",
+          "name": "DorsalTurret",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 3,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arclss2p55",
+          "name": "BroadsidePort",
+          "dir": "Port",
+          "yaw": -90,
+          "pitch": 0,
+          "h": 140,
+          "v": 70,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arcx6w63uq",
+          "name": "BroadsideStarboard",
+          "dir": "Starboard",
+          "yaw": 90,
+          "pitch": 0,
+          "h": 140,
+          "v": 70,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 2,
+          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arcmvnjiwt",
+          "name": "VentralTurret",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Medium_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 1,
+          "priority": 1,
+          "mirror": false,
+          "enabled": true
+        }
+      ],
+      "pins": [
+        {
+          "arcId": "arc1lduudn",
+          "Location": {
+            "X": 451,
+            "Y": 0,
+            "Z": 176
+          }
+        },
+        {
+          "arcId": "arc1lduudn",
+          "Location": {
+            "X": -1086.25,
+            "Y": 0,
+            "Z": 154
+          }
+        },
+        {
+          "arcId": "arclss2p55",
+          "Location": {
+            "X": -770,
+            "Y": -195.25,
+            "Z": 35.75
+          }
+        },
+        {
+          "arcId": "arcx6w63uq",
+          "Location": {
+            "X": -770,
+            "Y": 195.25,
+            "Z": 35.75
+          }
+        },
+        {
+          "arcId": "arcmvnjiwt",
+          "Location": {
+            "X": 275,
+            "Y": 0,
+            "Z": -79.75
+          }
+        }
+      ],
+      "engines": [
+        {
+          "id": "eniw4ipro",
+          "name": "Main",
+          "enabled": true,
+          "body": "bdpkyipe7",
+          "Y": 0,
+          "Z": 0,
+          "length": 200,
+          "width": 180,
+          "height": 120,
+          "mirror": false
+        },
+        {
+          "id": "enzklbnai",
+          "name": "Pod",
+          "enabled": true,
+          "body": "bddt1d6lw",
+          "Y": 0,
+          "Z": 0,
+          "length": 160,
+          "width": 150,
+          "height": 150,
+          "mirror": true
+        }
+      ],
+      "snapshots": [],
+      "ref": null,
+      "meshes": [
+        {
+          "id": "msuiyxgq0",
+          "name": "Main wing",
+          "V": [
+            215.88,
+            116.88,
+            -27.16,
+            466.13,
+            4.13,
+            -10.24,
+            298.38,
+            -213.12,
+            22.34,
+            -466.12,
+            -48.12,
+            -2.41,
+            -455.12,
+            -15.12,
+            -7.36,
+            -177.37,
+            213.13,
+            -41.59,
+            67.38,
+            188.38,
+            -37.88,
+            298.38,
+            -213.12,
+            41.59,
+            466.13,
+            4.13,
+            9.01,
+            215.88,
+            116.88,
+            -7.91,
+            67.38,
+            188.38,
+            -18.63,
+            -177.37,
+            213.13,
+            -22.34,
+            -455.12,
+            -15.12,
+            11.89,
+            -466.12,
+            -48.12,
+            16.84
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            [
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13
+            ],
+            [
+              7,
+              2,
+              1,
+              8
+            ],
+            [
+              13,
+              3,
+              2,
+              7
+            ],
+            [
+              12,
+              4,
+              3,
+              13
+            ],
+            [
+              11,
+              5,
+              4,
+              12
+            ],
+            [
+              10,
+              6,
+              5,
+              11
+            ],
+            [
+              9,
+              0,
+              6,
+              10
+            ],
+            [
+              8,
+              1,
+              0,
+              9
+            ]
+          ],
+          "size": {
+            "X": 932.25,
+            "Y": 426.25,
+            "Z": 83.19
+          },
+          "tris": 24,
+          "open": 0
+        },
+        {
+          "id": "ms89wk5qr",
+          "name": "Main wing, lower sheet",
+          "V": [
+            -88,
+            198,
+            -39.32,
+            319,
+            -55,
+            -1.37,
+            121,
+            -198,
+            20.08,
+            -319,
+            -104.5,
+            6.05,
+            -313.5,
+            38.5,
+            -15.4,
+            121,
+            -198,
+            39.32,
+            319,
+            -55,
+            17.88,
+            -88,
+            198,
+            -20.07,
+            -313.5,
+            38.5,
+            3.85,
+            -319,
+            -104.5,
+            25.3
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            [
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            [
+              5,
+              2,
+              1,
+              6
+            ],
+            [
+              9,
+              3,
+              2,
+              5
+            ],
+            [
+              8,
+              4,
+              3,
+              9
+            ],
+            [
+              7,
+              0,
+              4,
+              8
+            ],
+            [
+              6,
+              1,
+              0,
+              7
+            ]
+          ],
+          "size": {
+            "X": 638,
+            "Y": 396,
+            "Z": 78.65
+          },
+          "tris": 16,
+          "open": 0
+        },
+        {
+          "id": "msd5l02tx",
+          "name": "Winglet",
+          "V": [
+            64.63,
+            119.63,
+            -59.95,
+            386.38,
+            61.88,
+            -139.15,
+            224.13,
+            17.88,
+            -77.28,
+            59.13,
+            -136.12,
+            18.42,
+            -284.62,
+            -130.62,
+            119.9,
+            -386.37,
+            133.38,
+            71.22,
+            -70.12,
+            136.13,
+            -24.47,
+            -37.12,
+            103.13,
+            -24.47,
+            224.13,
+            17.88,
+            -58.03,
+            386.38,
+            61.88,
+            -119.9,
+            64.63,
+            119.63,
+            -40.7,
+            -37.12,
+            103.13,
+            -5.22,
+            -70.12,
+            136.13,
+            -5.22,
+            -386.37,
+            133.38,
+            90.47,
+            -284.62,
+            -130.62,
+            139.15,
+            59.13,
+            -136.12,
+            37.67
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            [
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15
+            ],
+            [
+              8,
+              2,
+              1,
+              9
+            ],
+            [
+              15,
+              3,
+              2,
+              8
+            ],
+            [
+              14,
+              4,
+              3,
+              15
+            ],
+            [
+              13,
+              5,
+              4,
+              14
+            ],
+            [
+              12,
+              6,
+              5,
+              13
+            ],
+            [
+              11,
+              7,
+              6,
+              12
+            ],
+            [
+              10,
+              0,
+              7,
+              11
+            ],
+            [
+              9,
+              1,
+              0,
+              10
+            ]
+          ],
+          "size": {
+            "X": 772.75,
+            "Y": 272.25,
+            "Z": 278.3
+          },
+          "tris": 28,
+          "open": 0
+        },
+        {
+          "id": "msykna4ml",
+          "name": "Merged Shoulder housing",
+          "V": [
+            -185.62,
+            68.75,
+            -24.44,
+            144.38,
+            68.75,
+            -24.44,
+            144.38,
+            51.86,
+            -24.44,
+            114.13,
+            51.86,
+            -24.44,
+            114.13,
+            30.64,
+            -24.44,
+            144.38,
+            30.64,
+            -24.44,
+            144.38,
+            -30.64,
+            -24.44,
+            114.13,
+            -30.64,
+            -24.44,
+            114.13,
+            -51.86,
+            -24.44,
+            144.38,
+            -51.86,
+            -24.44,
+            144.38,
+            -68.75,
+            -24.44,
+            -185.62,
+            -68.75,
+            -24.44,
+            -169.12,
+            -51.56,
+            30.56,
+            94.88,
+            -51.56,
+            30.56,
+            94.88,
+            51.56,
+            30.56,
+            -169.12,
+            51.56,
+            30.56,
+            143.08,
+            -54.35,
+            -23,
+            129.47,
+            -54.35,
+            -7.88,
+            122.66,
+            -41.25,
+            -0.31,
+            129.47,
+            -28.15,
+            -7.87,
+            143.08,
+            -28.15,
+            -23,
+            143.08,
+            28.15,
+            -23,
+            129.47,
+            28.15,
+            -7.87,
+            122.66,
+            41.25,
+            -0.31,
+            129.47,
+            54.35,
+            -7.87,
+            143.08,
+            54.35,
+            -23,
+            185.63,
+            54.35,
+            -7.87,
+            185.63,
+            41.25,
+            -0.31,
+            185.63,
+            28.15,
+            -7.87,
+            185.63,
+            28.15,
+            -23,
+            114.13,
+            41.25,
+            -30.56,
+            185.63,
+            41.25,
+            -30.56,
+            185.63,
+            54.35,
+            -23,
+            185.63,
+            -54.35,
+            -7.87,
+            185.63,
+            -41.25,
+            -0.31,
+            185.63,
+            -28.15,
+            -7.87,
+            185.63,
+            -28.15,
+            -23,
+            185.63,
+            -41.25,
+            -30.56,
+            114.13,
+            -41.25,
+            -30.56,
+            185.63,
+            -54.35,
+            -23
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11
+            ],
+            [
+              12,
+              13,
+              14,
+              15
+            ],
+            [
+              12,
+              11,
+              10,
+              13
+            ],
+            [
+              13,
+              10,
+              9,
+              16,
+              17,
+              18,
+              19,
+              20,
+              6,
+              5,
+              21,
+              22,
+              23,
+              24,
+              25,
+              2,
+              1,
+              14
+            ],
+            [
+              14,
+              1,
+              0,
+              15
+            ],
+            [
+              15,
+              0,
+              11,
+              12
+            ],
+            [
+              26,
+              24,
+              23,
+              27
+            ],
+            [
+              27,
+              23,
+              22,
+              28
+            ],
+            [
+              28,
+              22,
+              21,
+              29
+            ],
+            [
+              29,
+              21,
+              5,
+              4,
+              30,
+              31
+            ],
+            [
+              25,
+              32,
+              31,
+              30,
+              3,
+              2
+            ],
+            [
+              32,
+              25,
+              24,
+              26
+            ],
+            [
+              32,
+              26,
+              27,
+              28,
+              29,
+              31
+            ],
+            [
+              3,
+              30,
+              4
+            ],
+            [
+              17,
+              33,
+              34,
+              18
+            ],
+            [
+              18,
+              34,
+              35,
+              19
+            ],
+            [
+              19,
+              35,
+              36,
+              20
+            ],
+            [
+              20,
+              36,
+              37,
+              38,
+              7,
+              6
+            ],
+            [
+              39,
+              16,
+              9,
+              8,
+              38,
+              37
+            ],
+            [
+              16,
+              39,
+              33,
+              17
+            ],
+            [
+              7,
+              38,
+              8
+            ],
+            [
+              33,
+              39,
+              37,
+              36,
+              35,
+              34
+            ]
+          ],
+          "size": {
+            "X": 371.25,
+            "Y": 137.5,
+            "Z": 61.13
+          },
+          "tris": 232,
+          "open": 0
+        },
+        {
+          "id": "msh16grvv",
+          "name": "Merged Mantle channel",
+          "V": [
+            151.25,
+            -46.75,
+            -23.37,
+            -151.25,
+            -46.75,
+            -23.37,
+            -151.25,
+            46.75,
+            -23.37,
+            151.25,
+            46.75,
+            -23.37,
+            139.15,
+            37.4,
+            9.63,
+            -139.15,
+            37.4,
+            9.63,
+            -31.62,
+            33,
+            9.63,
+            139.15,
+            -37.4,
+            9.63,
+            -31.62,
+            -33,
+            9.63,
+            -139.15,
+            -37.4,
+            9.63,
+            -45.37,
+            -33,
+            9.63,
+            -45.37,
+            33,
+            9.63,
+            -59.12,
+            33,
+            9.63,
+            -59.12,
+            -33,
+            9.63,
+            -72.87,
+            -33,
+            9.63,
+            -72.87,
+            33,
+            9.63,
+            -86.62,
+            33,
+            9.63,
+            -86.62,
+            -33,
+            9.63,
+            -100.37,
+            -33,
+            9.63,
+            -100.37,
+            33,
+            9.63,
+            -114.12,
+            33,
+            9.63,
+            -114.12,
+            -33,
+            9.63,
+            -127.87,
+            -33,
+            9.63,
+            -127.87,
+            33,
+            9.63,
+            -45.37,
+            33,
+            23.38,
+            -45.37,
+            -33,
+            23.38,
+            -31.62,
+            -33,
+            23.38,
+            -31.62,
+            33,
+            23.38,
+            -72.87,
+            33,
+            23.38,
+            -72.87,
+            -33,
+            23.38,
+            -59.12,
+            -33,
+            23.38,
+            -59.12,
+            33,
+            23.38,
+            -100.37,
+            33,
+            23.38,
+            -100.37,
+            -33,
+            23.38,
+            -86.62,
+            -33,
+            23.38,
+            -86.62,
+            33,
+            23.38,
+            -127.87,
+            33,
+            23.38,
+            -127.87,
+            -33,
+            23.38,
+            -114.12,
+            -33,
+            23.38,
+            -114.12,
+            33,
+            23.38
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              4,
+              5,
+              6
+            ],
+            [
+              7,
+              4,
+              6
+            ],
+            [
+              7,
+              6,
+              8
+            ],
+            [
+              9,
+              7,
+              8
+            ],
+            [
+              9,
+              8,
+              10
+            ],
+            [
+              10,
+              11,
+              12
+            ],
+            [
+              10,
+              12,
+              13
+            ],
+            [
+              9,
+              10,
+              13
+            ],
+            [
+              9,
+              13,
+              14
+            ],
+            [
+              14,
+              15,
+              16
+            ],
+            [
+              14,
+              16,
+              17
+            ],
+            [
+              9,
+              14,
+              17
+            ],
+            [
+              9,
+              17,
+              18
+            ],
+            [
+              18,
+              19,
+              20
+            ],
+            [
+              18,
+              20,
+              21
+            ],
+            [
+              9,
+              18,
+              21
+            ],
+            [
+              9,
+              21,
+              22
+            ],
+            [
+              5,
+              9,
+              22
+            ],
+            [
+              5,
+              22,
+              23
+            ],
+            [
+              5,
+              23,
+              20
+            ],
+            [
+              5,
+              20,
+              19
+            ],
+            [
+              5,
+              19,
+              16
+            ],
+            [
+              5,
+              16,
+              15
+            ],
+            [
+              5,
+              15,
+              12
+            ],
+            [
+              5,
+              12,
+              11
+            ],
+            [
+              11,
+              6,
+              5
+            ],
+            [
+              1,
+              0,
+              7,
+              9
+            ],
+            [
+              0,
+              3,
+              4,
+              7
+            ],
+            [
+              3,
+              2,
+              5,
+              4
+            ],
+            [
+              2,
+              1,
+              9,
+              5
+            ],
+            [
+              24,
+              25,
+              26,
+              27
+            ],
+            [
+              28,
+              29,
+              30,
+              31
+            ],
+            [
+              32,
+              33,
+              34,
+              35
+            ],
+            [
+              25,
+              10,
+              8,
+              26
+            ],
+            [
+              29,
+              14,
+              13,
+              30
+            ],
+            [
+              33,
+              18,
+              17,
+              34
+            ],
+            [
+              26,
+              8,
+              6,
+              27
+            ],
+            [
+              27,
+              6,
+              11,
+              24
+            ],
+            [
+              31,
+              12,
+              15,
+              28
+            ],
+            [
+              35,
+              16,
+              19,
+              32
+            ],
+            [
+              24,
+              11,
+              10,
+              25
+            ],
+            [
+              30,
+              13,
+              12,
+              31
+            ],
+            [
+              28,
+              15,
+              14,
+              29
+            ],
+            [
+              34,
+              17,
+              16,
+              35
+            ],
+            [
+              32,
+              19,
+              18,
+              33
+            ],
+            [
+              36,
+              37,
+              38,
+              39
+            ],
+            [
+              37,
+              22,
+              21,
+              38
+            ],
+            [
+              38,
+              21,
+              20,
+              39
+            ],
+            [
+              39,
+              20,
+              23,
+              36
+            ],
+            [
+              36,
+              23,
+              22,
+              37
+            ]
+          ],
+          "size": {
+            "X": 302.5,
+            "Y": 93.5,
+            "Z": 46.75
+          },
+          "tris": 174,
+          "open": 0
+        },
+        {
+          "id": "msp2a6bqy",
+          "name": "Merged Bridge neck",
+          "V": [
+            151.25,
+            -71.5,
+            -33,
+            -151.25,
+            -71.5,
+            -33,
+            -151.25,
+            71.5,
+            -33,
+            151.25,
+            71.5,
+            -33,
+            -136.12,
+            64.35,
+            33,
+            -136.12,
+            -64.35,
+            33,
+            136.13,
+            -64.35,
+            33,
+            136.13,
+            64.35,
+            33,
+            147.47,
+            -69.71,
+            -16.5,
+            57.75,
+            -69.71,
+            -16.5,
+            57.75,
+            -68.75,
+            -7.62,
+            145.43,
+            -68.75,
+            -7.62,
+            147.47,
+            69.71,
+            -16.5,
+            147.47,
+            68.75,
+            -16.5,
+            145.43,
+            68.75,
+            -7.62,
+            147.47,
+            -68.75,
+            -16.5,
+            57.75,
+            68.75,
+            -7.62,
+            57.75,
+            69.71,
+            -16.5,
+            57.75,
+            107.25,
+            -16.5,
+            151.25,
+            107.25,
+            -16.5,
+            151.25,
+            68.75,
+            -16.5,
+            57.75,
+            107.25,
+            16.5,
+            57.75,
+            68.75,
+            16.5,
+            151.25,
+            68.75,
+            16.5,
+            151.25,
+            107.25,
+            16.5,
+            151.25,
+            -107.25,
+            -16.5,
+            57.75,
+            -107.25,
+            -16.5,
+            151.25,
+            -68.75,
+            -16.5,
+            57.75,
+            -68.75,
+            16.5,
+            57.75,
+            -107.25,
+            16.5,
+            151.25,
+            -107.25,
+            16.5,
+            151.25,
+            -68.75,
+            16.5
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              4,
+              5,
+              6,
+              7
+            ],
+            [
+              1,
+              0,
+              8,
+              9,
+              10,
+              11,
+              6,
+              5
+            ],
+            [
+              8,
+              0,
+              3,
+              12,
+              13,
+              14,
+              7,
+              6,
+              11,
+              15
+            ],
+            [
+              12,
+              3,
+              2,
+              4,
+              7,
+              14,
+              16,
+              17
+            ],
+            [
+              2,
+              1,
+              5,
+              4
+            ],
+            [
+              17,
+              18,
+              19,
+              20,
+              13,
+              12
+            ],
+            [
+              21,
+              22,
+              23,
+              24
+            ],
+            [
+              22,
+              16,
+              14,
+              13,
+              20,
+              23
+            ],
+            [
+              18,
+              21,
+              24,
+              19
+            ],
+            [
+              21,
+              18,
+              17,
+              16,
+              22
+            ],
+            [
+              23,
+              20,
+              19,
+              24
+            ],
+            [
+              25,
+              26,
+              9,
+              8,
+              15,
+              27
+            ],
+            [
+              28,
+              29,
+              30,
+              31
+            ],
+            [
+              10,
+              28,
+              31,
+              27,
+              15,
+              11
+            ],
+            [
+              31,
+              30,
+              25,
+              27
+            ],
+            [
+              25,
+              30,
+              29,
+              26
+            ],
+            [
+              26,
+              29,
+              28,
+              10,
+              9
+            ]
+          ],
+          "size": {
+            "X": 302.5,
+            "Y": 214.5,
+            "Z": 66
+          },
+          "tris": 130,
+          "open": 0
+        },
+        {
+          "id": "msa26lvhw",
+          "name": "Merged Pod bands 1",
+          "V": [
+            0,
+            129.66,
+            78.4,
+            16.5,
+            129.66,
+            78.4,
+            16.5,
+            155.13,
+            0,
+            0,
+            155.13,
+            0,
+            0,
+            62.97,
+            126.85,
+            16.5,
+            62.97,
+            126.85,
+            0,
+            -19.46,
+            126.85,
+            16.5,
+            -19.46,
+            126.85,
+            0,
+            -80.87,
+            82.23,
+            16.36,
+            -78.82,
+            83.72,
+            16.5,
+            -79.03,
+            83.57,
+            0,
+            -92.64,
+            58.39,
+            0,
+            -111.62,
+            0,
+            16.5,
+            -111.62,
+            0,
+            16.5,
+            -92.08,
+            60.14,
+            0,
+            -86.14,
+            -78.4,
+            16.5,
+            -86.14,
+            -78.4,
+            0,
+            -19.46,
+            -126.85,
+            16.5,
+            -19.46,
+            -126.85,
+            0,
+            62.97,
+            -126.85,
+            16.5,
+            62.97,
+            -126.85,
+            0,
+            129.66,
+            -78.4,
+            16.5,
+            129.66,
+            -78.4,
+            0,
+            -54.76,
+            52.18,
+            0,
+            -54.76,
+            77.95,
+            16.5,
+            -79.03,
+            58,
+            34.91,
+            -151.06,
+            97.65,
+            55.82,
+            -136.85,
+            97.65,
+            -37.68,
+            0.65,
+            64.65,
+            -58.59,
+            -13.56,
+            64.65,
+            58.59,
+            -140.92,
+            72.85,
+            -34.91,
+            -3.42,
+            39.85,
+            37.68,
+            -155.13,
+            72.85,
+            -55.82,
+            -17.63,
+            39.85
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              1,
+              0,
+              4,
+              5
+            ],
+            [
+              5,
+              4,
+              6,
+              7
+            ],
+            [
+              7,
+              6,
+              8,
+              9,
+              10
+            ],
+            [
+              11,
+              12,
+              13,
+              14
+            ],
+            [
+              13,
+              12,
+              15,
+              16
+            ],
+            [
+              17,
+              18,
+              16,
+              15
+            ],
+            [
+              18,
+              17,
+              19,
+              20
+            ],
+            [
+              20,
+              19,
+              21,
+              22
+            ],
+            [
+              22,
+              21,
+              3,
+              2
+            ],
+            [
+              8,
+              6,
+              4,
+              0,
+              3,
+              21,
+              19,
+              17,
+              15,
+              12,
+              11,
+              23,
+              24
+            ],
+            [
+              1,
+              5,
+              7,
+              10,
+              25,
+              14,
+              13,
+              16,
+              18,
+              20,
+              22,
+              2
+            ],
+            [
+              26,
+              27,
+              9,
+              8,
+              24,
+              28,
+              29
+            ],
+            [
+              9,
+              27,
+              30,
+              25,
+              10
+            ],
+            [
+              28,
+              24,
+              23,
+              31
+            ],
+            [
+              30,
+              32,
+              33,
+              31,
+              23,
+              11,
+              14,
+              25
+            ],
+            [
+              32,
+              26,
+              29,
+              33
+            ],
+            [
+              26,
+              32,
+              30,
+              27
+            ],
+            [
+              33,
+              29,
+              28,
+              31
+            ]
+          ],
+          "size": {
+            "X": 117.17,
+            "Y": 310.27,
+            "Z": 253.69
+          },
+          "tris": 140,
+          "open": 0
+        },
+        {
+          "id": "mswklhkc1",
+          "name": "Merged Pod bands 2",
+          "V": [
+            46.75,
+            132.74,
+            78.4,
+            63.25,
+            132.74,
+            78.4,
+            63.25,
+            158.21,
+            0,
+            46.75,
+            158.21,
+            0,
+            46.75,
+            66.05,
+            126.85,
+            63.25,
+            66.05,
+            126.85,
+            46.75,
+            -16.38,
+            126.85,
+            63.25,
+            -16.38,
+            126.85,
+            46.75,
+            -83.06,
+            78.4,
+            63.25,
+            -83.06,
+            78.4,
+            46.75,
+            -108.54,
+            0,
+            63.25,
+            -108.54,
+            0,
+            46.75,
+            -83.06,
+            -78.4,
+            63.25,
+            -83.06,
+            -78.4,
+            46.75,
+            -16.38,
+            -126.85,
+            63.25,
+            -16.38,
+            -126.85,
+            46.75,
+            66.05,
+            -126.85,
+            63.25,
+            66.05,
+            -126.85,
+            46.75,
+            132.74,
+            -78.4,
+            63.25,
+            132.74,
+            -78.4,
+            46.75,
+            -39.64,
+            44.04,
+            46.75,
+            -39.64,
+            18.54,
+            46.75,
+            -2.49,
+            14.98,
+            46.75,
+            -2.49,
+            40.48,
+            63.25,
+            -21.87,
+            40.87,
+            63.25,
+            15.28,
+            37.3,
+            63.25,
+            15.28,
+            36.12,
+            63.25,
+            11.01,
+            12.22,
+            63.25,
+            -21.87,
+            15.37,
+            -79.65,
+            -138.61,
+            64.78,
+            -61.12,
+            -155.81,
+            64.78,
+            81.88,
+            -1.81,
+            37.28,
+            63.35,
+            15.39,
+            37.28,
+            -63.35,
+            -158.21,
+            39.72,
+            79.65,
+            -4.21,
+            12.22,
+            -81.88,
+            -141.01,
+            39.72
+          ],
+          "faces": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              1,
+              0,
+              4,
+              5
+            ],
+            [
+              5,
+              4,
+              6,
+              7
+            ],
+            [
+              7,
+              6,
+              8,
+              9
+            ],
+            [
+              9,
+              8,
+              10,
+              11
+            ],
+            [
+              11,
+              10,
+              12,
+              13
+            ],
+            [
+              13,
+              12,
+              14,
+              15
+            ],
+            [
+              15,
+              14,
+              16,
+              17
+            ],
+            [
+              17,
+              16,
+              18,
+              19
+            ],
+            [
+              19,
+              18,
+              3,
+              2
+            ],
+            [
+              10,
+              8,
+              20
+            ],
+            [
+              10,
+              20,
+              21
+            ],
+            [
+              10,
+              21,
+              22
+            ],
+            [
+              23,
+              20,
+              8
+            ],
+            [
+              23,
+              8,
+              6
+            ],
+            [
+              23,
+              6,
+              4
+            ],
+            [
+              22,
+              23,
+              4
+            ],
+            [
+              22,
+              4,
+              0
+            ],
+            [
+              22,
+              0,
+              3
+            ],
+            [
+              10,
+              22,
+              3
+            ],
+            [
+              10,
+              3,
+              18
+            ],
+            [
+              10,
+              18,
+              16
+            ],
+            [
+              10,
+              16,
+              14
+            ],
+            [
+              14,
+              12,
+              10
+            ],
+            [
+              2,
+              1,
+              5
+            ],
+            [
+              2,
+              5,
+              7
+            ],
+            [
+              2,
+              7,
+              9
+            ],
+            [
+              9,
+              24,
+              25
+            ],
+            [
+              2,
+              9,
+              25
+            ],
+            [
+              2,
+              25,
+              26
+            ],
+            [
+              2,
+              26,
+              27
+            ],
+            [
+              28,
+              24,
+              9
+            ],
+            [
+              28,
+              9,
+              11
+            ],
+            [
+              27,
+              28,
+              11
+            ],
+            [
+              2,
+              27,
+              11
+            ],
+            [
+              2,
+              11,
+              13
+            ],
+            [
+              2,
+              13,
+              15
+            ],
+            [
+              2,
+              15,
+              17
+            ],
+            [
+              17,
+              19,
+              2
+            ],
+            [
+              29,
+              30,
+              20,
+              23
+            ],
+            [
+              24,
+              31,
+              32,
+              25
+            ],
+            [
+              30,
+              33,
+              21,
+              20
+            ],
+            [
+              31,
+              24,
+              28,
+              34
+            ],
+            [
+              33,
+              35,
+              22,
+              21
+            ],
+            [
+              34,
+              28,
+              27
+            ],
+            [
+              35,
+              29,
+              23,
+              22
+            ],
+            [
+              25,
+              32,
+              26
+            ],
+            [
+              29,
+              35,
+              33,
+              30
+            ],
+            [
+              26,
+              32,
+              31,
+              34,
+              27
+            ]
+          ],
+          "size": {
+            "X": 163.76,
+            "Y": 316.43,
+            "Z": 253.69
+          },
+          "tris": 182,
+          "open": 0
+        }
+      ],
+      "base": null
+    }
+  ]
+}
