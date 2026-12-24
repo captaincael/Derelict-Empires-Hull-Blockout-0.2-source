@@ -34,8 +34,9 @@ points the Hyperborea editor at (it opens `.dehull` files).
   order, bow first (▲ ▼ reorder them); each is a profile lofted to the next. A profile is `poly` (a regular polygon
   with a flat top), `box` (chamfered) or `custom` (drag the starboard points in the profile box, or select a point
   on the station in the view and drag it), with width, height, Z, Top / Bottom width scales and **pitch** (tilts
-  the section; + leans its top forward). *Follow spine* pitches every section square to the keel, so a hooked prow
-  lofts cleanly; a warning says when two rings cross. *Symmetric* off lets a station move sideways (Y) and give the
+  the section; + leans its top aft). *Follow spine* pitches every section square to the keel, so a hooked prow
+  lofts cleanly; a warning says when two rings cross (a hollow mouth, stations that
+  start inside and come forward to the lip, is fine). *Symmetric* off lets a station move sideways (Y) and give the
   port side its own points. *Morph profiles* blends the stations between two. *Fit to reference* fits the selected
   station to the reference model. With *Soft* on (S), dragging a station moves its neighbours with a falloff.
 - **Shape**: character knobs that reshape the whole hull without touching its stations: length, beam, height, bow
@@ -88,7 +89,8 @@ points the Hyperborea editor at (it opens `.dehull` files).
   holes is flagged (open edges): close it for the solver to see it as solid. Draco / meshopt compressed files are
   refused: export with compression off.
 - **Arcs**: as before. On an asymmetric hull hardpoints are placed one by one, not in mirrored pairs.
-- **Engines**: one or more, each at the stern of the main hull or of a body, offset in Y and Z, optionally mirrored.
+- **Engines**: one or more, each at the stern of the main hull or of a body, offset in Y and Z from the stern's
+  middle, optionally mirrored.
   Sockets `EngineSocket` (the ShipClass's `EngineSocketName`), then `EngineSocket_02`, `_03` ...
 - **Hardpoints**, **Settings**: as before; Settings adds a triangle target per hull class (*Class* in the Hull tab).
   The header and status bar show triangles against it (amber over, red over twice) and the shell count.
@@ -96,7 +98,8 @@ points the Hyperborea editor at (it opens `.dehull` files).
   reference on or off, and a screenshot button.
 
 Files from 0.1 (format 1) open as they were: stations are put bow first and the engine becomes the engines list;
-they save as format 2.
+they save as format 3. Format 2 files open with their engines where they were (a main hull engine's Z is now measured
+from the stern, not from zero); older builds of the tool can't open format 3.
 
 ### How hardpoints are placed
 

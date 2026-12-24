@@ -249,7 +249,7 @@
       field("Symmetric", o, "symmetric", "check", { rerender: true, hint: "Off: each station may move sideways (Y) and have its own port profile; hardpoints aren't paired" }),
       field("Follow spine", o, "followSpine", "check", { rerender: true, hint: "Pitch every section square to the keel (the line between its neighbours), so a curved or hooked keel lofts cleanly" }),
       isBody ? "" : `<div class="f" title="Loft the main hull from stations, or use a model made in Blender"><label>Built from</label><span><b>Stations</b> <button class="mini" id="useModel">Use a model…</button>${h.lastBase && G.meshOf(h, h.lastBase.mesh) ? ` <button class="mini" id="backModel" title="Use the model this hull was built from before">Back to the model</button>` : ""}</span></div>`,
-      `<div class="hint">Stations are cross-sections along the spine, lofted in list order, bow first (X forward, metres). Pitch tilts a section (+ leans its top forward), so a prow can hook down past vertical. A station with zero width and height is a point.</div>`,
+      `<div class="hint">Stations are cross-sections along the spine, lofted in list order, bow first (X forward, metres). Pitch tilts a section (+ leans its top aft, - forward), so a prow can hook down past vertical. A station with zero width and height is a point.</div>`,
       group("Stations", `<span><button class="mini" data-st="up" title="Move the selected station toward the bow" ${selSt && st.indexOf(selSt) > 0 ? "" : "disabled"}>▲</button> <button class="mini" data-st="down" title="Move it toward the stern" ${selSt && st.indexOf(selSt) < st.length - 1 ? "" : "disabled"}>▼</button> <button class="mini" data-st="add" title="Insert a station after the selected one (or at the stern)">+ Station</button> <button class="mini danger" data-st="del" ${selSt && st.length > 2 ? "" : "disabled"}>Delete</button></span>`),
       `<table class="tbl st"><tr><th>#</th><th>X (m)</th><th>Z (m)</th>${asym ? "<th>Y (m)</th>" : ""}<th>Width</th><th>Height</th><th>Top</th><th>Bot</th><th>Pitch</th><th>Shape</th></tr>${st.map((s, i) => `<tr data-row="${s.id}" class="${selSt === s ? "on" : ""}"><td class="muted">${i + 1}</td>${["x", "z"].concat(asym ? ["y"] : []).concat(["w", "h"]).map((k) => `<td><input type="number" data-k="${k}" value="${mOf(s[k])}" step="1"></td>`).join("")}${["top", "bottom"].map((k) => `<td><input type="number" data-k="${k}" value="${s[k]}" step="0.05" min="0"></td>`).join("")}<td><input type="number" data-k="pitch" value="${s.pitch ?? 0}" step="5" ${o.followSpine ? "disabled title='Set by Follow spine'" : ""}></td><td><select data-k="shape">${["poly", "box", "custom"].map((x) => `<option ${s.shape === x ? "selected" : ""}>${x}</option>`).join("")}</select></td></tr>`).join("")}</table>
       <div class="hint">Top / Bot scale the profile's width at its top and bottom (a wedge, a keel). poly is a regular polygon with a flat top; box a chamfered box; custom, points you drag below or on the station in the view.</div>
@@ -912,7 +912,7 @@
       field("Enabled", e, "enabled", "check", { rerender: true }),
       field("On", e, "body", "select", { options: [["", "Main hull"]].concat(h.bodies.map((bd) => [bd.id, bd.name])), nullable: true, rerender: true }),
       field("Y (offset, m)", e, "Y", "number", { m: true }),
-      field("Z (offset, m)", e, "Z", "number", { m: true }),
+      field("Z (offset, m)", e, "Z", "number", { m: true, hint: "Up from the middle of the stern it sits on" }),
       field("Length (from the stern, m)", e, "length", "number", { m: true, min: 0 }),
       field("Width (m)", e, "width", "number", { m: true, min: 0 }),
       field("Height (m)", e, "height", "number", { m: true, min: 0 }),
@@ -924,7 +924,7 @@
     $("#fitEngine", root).onclick = () => edit(() => {
       const st = h.stations.slice().sort((a, c) => a.x - c.x)[0];
       if (!st) return;
-      e.width = Math.round(st.w * 0.9); e.height = Math.round(st.h * 0.9); e.Z = st.z; e.Y = 0; e.enabled = true;
+      e.width = Math.round(st.w * 0.9); e.height = Math.round(st.h * 0.9); e.Z = 0; e.Y = 0; e.enabled = true;
     });
   }
 

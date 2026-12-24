@@ -8,7 +8,7 @@
 (function (root) {
   "use strict";
   const FORMAT = "de-hull-blockout";
-  const VERSION = 2;
+  const VERSION = 3;
   const SIZES = ["Small_Weapon", "Medium_Weapon", "Large_Weapon", "Huge_Weapon"];
   const SIZE_SHORT = { Small_Weapon: "S", Medium_Weapon: "M", Large_Weapon: "L", Huge_Weapon: "H" };
   const TYPES = ["Ballistic_Hardpoint", "Missile_Hardpoint", "Energy_Hardpoint", "Hybrid_Hardpoint", "Composite_Hardpoint"];
@@ -186,6 +186,7 @@
   // ---------------------------------------------------------------- project model
   // Version 2 (Hull Blockout 0.2): stations loft in list order (bow first) and may pitch; extra lofted bodies; more part
   // kinds and arrays; asymmetric hulls; several engines; character knobs (style); snapshots; a reference underlay.
+  // Version 3: a main hull engine's Z is measured from the stern, as a body's always was (it was from Z = 0).
   function newId(prefix) { return prefix + Math.random().toString(36).slice(2, 9); }
   const CLASSES = ["Frigate", "Destroyer", "Cruiser", "Battlecruiser", "Battleship", "Industrial", "Carrier", "Dreadnought", "Titan", "Other"];
   // Triangle targets per class: the detailed EVE low-detail references' medians, rounded (see the feature spec).
@@ -291,6 +292,13 @@
     if (h.ref === undefined) h.ref = null;
     h.meshes = Array.isArray(h.meshes) ? h.meshes.filter((m) => m && m.id && Array.isArray(m.V) && Array.isArray(m.faces)) : [];
     if (h.base === undefined) h.base = null;
+    if (fromVersion < 3) {
+      // The engines stay where they were: only what their Z is measured from changes. A snapshot is a hull of its own
+      // (its models are the hull's).
+      const lift = mainStern(h).z / (num(styleOf(h).height, 1) || 1);
+      for (const e of h.engines) if (!e.body) e.Z = tidy(num(e.Z) - lift);
+      for (const sn of h.snapshots) if (sn.data) { upgradeHull(Object.assign(sn.data, { meshes: h.meshes }), fromVersion); delete sn.data.meshes; }
+    }
     return h;
   }
   function load(text) {
@@ -409,7 +417,7 @@
     return halfProfile(st, K, fullness);
   }
   // A station's ring in game space: starboard top to bottom, then port bottom to top. The ring lies in the plane
-  // through the station's centre (x, y, z) facing forward, tilted by pitch (degrees; + leans the top forward, which is
+  // through the station's centre (x, y, z) facing forward, tilted by pitch (degrees; + leans the top aft, which is
   // where a section stands when the keel climbs toward the bow).
   function ring(st, K, opts = {}) {
     const half = halfProfile(st, K, opts.fullness);
@@ -758,8 +766,8 @@
     }
     // --- engines: at the stern (two side by side on wide sterns), and on the nacelles
     const twin = chance(A.twinEngines);
-    if (twin) h.engines.push(newEngine({ name: "Main", Y: T(sternSt.w * 0.25), Z: sternSt.z, width: T(sternSt.w * 0.38), height: T(sternSt.h * 0.6), length: T(150 * k), mirror: true }));
-    else h.engines.push(newEngine({ name: "Main", Y: 0, Z: sternSt.z, width: T(sternSt.w * 0.7), height: T(sternSt.h * 0.7), length: T(150 * k) }));
+    if (twin) h.engines.push(newEngine({ name: "Main", Y: T(sternSt.w * 0.25), Z: 0, width: T(sternSt.w * 0.38), height: T(sternSt.h * 0.6), length: T(150 * k), mirror: true }));
+    else h.engines.push(newEngine({ name: "Main", Y: 0, Z: 0, width: T(sternSt.w * 0.7), height: T(sternSt.h * 0.7), length: T(150 * k) }));
     if (nacelles) h.engines.push(newEngine({ name: "Nacelle", body: nacelles.id, Y: 0, Z: 0, width: T(nacelles.stations[nacelles.stations.length - 1].w * 0.8), height: T(nacelles.stations[nacelles.stations.length - 1].h * 0.8), length: T(80 * k), mirror: true }));
     // --- weapons: the class's loadout
     if (opts.weapons !== false) {
@@ -1542,17 +1550,30 @@
   }
 
   // ---------------------------------------------------------------- engines
-  // Each engine's keep-out box: from the stern of the main hull (or its body) forward, centred on (Y, Z). A mirrored
-  // engine off the centreline has a twin.
+  // The main hull's stern in game space: how far aft it reaches and the height of its middle there.
+  function mainStern(hull) {
+    if (baseOf(hull)) {
+      const P = baseFaces(hull).flatMap((f) => f.pts);
+      if (!P.length) return { x: 0, z: 0 };
+      let x0 = Infinity, x1 = -Infinity, lo = Infinity, hi = -Infinity;
+      for (const p of P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); }
+      for (const p of P) if (p[0] <= x0 + (x1 - x0) * 0.01) { lo = Math.min(lo, p[2]); hi = Math.max(hi, p[2]); }
+      return { x: x0, z: (lo + hi) / 2 };
+    }
+    const eff = effectiveStations(hull);
+    if (!eff.length) return { x: 0, z: 0 };
+    const s = eff.reduce((m, q) => (num(q.x) < num(m.x) ? q : m));
+    return { x: num(s.x), z: num(s.z) };
+  }
+  // Each engine's keep-out box: from the stern of the main hull (or its body) forward, centred (Y, Z) off the stern's
+  // middle. A mirrored engine off the centreline has a twin.
   function engineBoxes(hull) {
     const out = [];
     const S = styleOf(hull);
-    let mainAft = 0;
-    if (baseOf(hull)) { let m = Infinity; for (const f of baseFaces(hull)) for (const p of f.pts) m = Math.min(m, p[0]); mainAft = Number.isFinite(m) ? m : 0; }
-    else { const eff = effectiveStations(hull); mainAft = eff.length ? Math.min(...eff.map((s) => num(s.x))) : 0; }
+    const stern = mainStern(hull);
     for (const e of hull.engines || []) {
       if (!e.enabled) continue;
-      let aft = mainAft, yc = num(e.Y) * S.beam, zc = num(e.Z) * S.height;
+      let aft = stern.x, yc = num(e.Y) * S.beam, zc = stern.z + num(e.Z) * S.height;
       if (e.body) {
         const b = hull.bodies.find((x) => x.id === e.body);
         if (b && b.stations.length) {
@@ -2756,23 +2777,53 @@
     const { json } = readGLB(bytes);
     const d = json.extras && json.extras.de_hull_blockout;
     if (!d || !d.hull || d.format !== FORMAT) return null;
-    const P = load(JSON.stringify({ format: FORMAT, version: VERSION, settings: d.settings, hulls: [d.hull] }));
+    const P = load(JSON.stringify({ format: FORMAT, version: num(d.version, 1), settings: d.settings, hulls: [d.hull] }));
     return { hull: P.hulls[0], settings: P.settings };
   }
 
+  // Is the skin between rings A and B inside the skin between the outer pairs of rings, all the way along? Compared as
+  // cuts square to A's facing; false where nothing is round it.
+  function legInside(A, B, outer) {
+    const P = num(A.station.pitch) * D2R, f = [Math.cos(P), 0, Math.sin(P)];
+    const fr = frameOf(norm(A.rot ? matApply(A.rot, f) : f));
+    const cut = (R0, R1, t) => R0.ring.map((p, j) => add(p, mul(sub(R1.ring[j], p), t)));
+    const flat = (r) => r.map((p) => to2(fr, [0, 0, 0], p)), at = (r) => dot(centroid(r), fr.n);
+    const aA = at(A.ring), aB = at(B.ring);
+    return [0.02, 0.25, 0.5, 0.75, 0.98].every((t) => {
+      const x = aA + (aB - aA) * t, inner = flat(cut(A, B, t)), c = [0, 1].map((k) => inner.reduce((s, p) => s + p[k], 0) / inner.length);
+      const grown = inner.map((p) => [c[0] + (p[0] - c[0]) * 1.001, c[1] + (p[1] - c[1]) * 1.001]); // (touching isn't inside)
+      const round = outer.filter(([R0, R1]) => { const a = at(R0.ring), b = at(R1.ring); return Math.abs(a - b) > 1e-6 && x <= Math.max(a, b) && x >= Math.min(a, b); });
+      return round.length > 0 && round.every(([R0, R1]) => {
+        const a = at(R0.ring), b = at(R1.ring), o = flat(cut(R0, R1, (x - a) / (b - a)));
+        return grown.every((p) => pointInPoly(p, o)) && !o.some((p) => pointInPoly(p, grown)) && !grown.some((p, i) => o.some((q, j) => segCross(p, grown[(i + 1) % grown.length], q, o[(j + 1) % o.length])));
+      });
+    });
+  }
   // Neighbouring station rings that cross (a hull folded inside out): each ring's points must lie aft of the ring before
-  // it, measured along the two sections' mean facing.
+  // it, measured along the two sections' mean facing. A hollow mouth isn't a fold: stations at the bow end that start
+  // deep inside and come forward to the lip (or at the stern end, that go back in from it) are fine while they stay
+  // inside the hull round them.
   function crossings(hull) {
     const msgs = [];
     const rings = stationRings(hull);
     const check = (list, label) => {
+      const bad = [], whole = []; // per step to the next ring: any point goes forward; all of them do (or stay level)
       for (let i = 0; i + 1 < list.length; i++) {
         const A = list[i], B = list[i + 1];
         const nA = facing(A), nB = facing(B), n = norm(add(nA, nB));
         if (len(n) < 1e-6) continue;
-        const bad = A.ring.some((p, j) => { const q = B.ring[j]; return q && len(sub(q, p)) > 1e-3 && dot(sub(q, p), n) > 1e-3; });
-        if (bad) msgs.push(`${label}stations ${i + 1} and ${i + 2} cross (the hull folds over there).`);
+        const step = A.ring.map((p, j) => (B.ring[j] ? dot(sub(B.ring[j], p), n) : 0));
+        bad[i] = step.some((d) => d > 1e-3); whole[i] = bad[i] && step.every((d) => d > -1e-3);
       }
+      const steps = list.length - 1;
+      // the hollow runs: forward steps from the first ring on, and up to the last
+      let bow = 0, aft = steps;
+      while (bow < steps && whole[bow]) bow++;
+      while (aft > bow && whole[aft - 1]) aft--;
+      const outer = []; for (let i = bow; i < aft; i++) if (!bad[i]) outer.push([list[i], list[i + 1]]);
+      const hollow = (from, to) => { for (let i = from; i < to; i++) if (!legInside(list[i], list[i + 1], outer)) return false; return true; };
+      const bowOk = hollow(0, bow), aftOk = hollow(aft, steps);
+      for (let i = 0; i < steps; i++) if (bad[i] && !(i < bow ? bowOk : i >= aft && aftOk)) msgs.push(`${label}stations ${i + 1} and ${i + 2} cross (the hull folds over there).`);
     };
     const facing = (r) => { const P = num(r.station.pitch) * D2R; const f = [Math.cos(P), 0, Math.sin(P)]; return r.rot ? matApply(r.rot, f) : f; };
     if (!baseOf(hull)) check(rings.filter((r) => r.owner === null), "");

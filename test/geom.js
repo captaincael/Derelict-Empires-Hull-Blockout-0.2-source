@@ -209,7 +209,7 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
     { id: "c", x: 100, z: 10, w: 300, h: 220, top: 1, bottom: 1, shape: "poly", pts: null }], parts: [], arcs: [], pins: [], engine: { enabled: true, length: 150, width: 240, height: 180, z: 5 } }] };
   delete v1.settings.triBudget;
   const P = G.load(JSON.stringify(v1)), h = P.hulls[0];
-  ok(P.version === 2 && h.stations.map((s) => s.id).join("") === "bca", "a version 1 hull's stations are put bow first");
+  ok(P.version === G.VERSION && h.stations.map((s) => s.id).join("") === "bca", "a version 1 hull's stations are put bow first");
   ok(h.engines.length === 1 && h.engines[0].Z === 5 && !h.engine, "its engine becomes the engines list");
   ok(JSON.stringify(h.style) === JSON.stringify(G.STYLE_NEUTRAL) && h.symmetric === true && Array.isArray(h.bodies), "new fields get their defaults");
   const b = G.build(h, P.settings);
@@ -224,6 +224,8 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
   ok(closedShell(G.loftFaces(h).map((f) => f.pts)), "a hull with pitched stations is a closed shell");
   const r = G.ring(h.stations[0], 8), cx = r.reduce((s, p) => s + p[0], 0) / r.length;
   ok(Math.abs(cx - h.stations[0].x) < 1e-6 && Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])) > 10, "a pitched ring tilts about its centre");
+  const up = G.ring(Object.assign(G.newStation(0, 100, 100), { pitch: 30 }), 8).reduce((m, p) => (p[2] > m[2] ? p : m));
+  ok(up[0] < -10, "+ pitch leans a section's top aft (as the hint and README say)");
   // a hooked prow: the keel drops steeply at the bow; following the spine keeps the rings from crossing
   const { h: k } = fresh();
   k.stations = [G.newStation(560, 40, 40, -420), G.newStation(640, 110, 90, -220), G.newStation(560, 200, 150, 0), G.newStation(100, 300, 220, 10), G.newStation(-600, 280, 220, 0)];
@@ -338,6 +340,35 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
   h.engines.push(G.newEngine({ name: "Nacelle", body: pod.id, width: 80, height: 80 }));
   const be = G.engineBoxes(h).find((e) => e.name === "Nacelle");
   ok(be && near(be.aft, -300 - 200) && near(be.y, 200), "an engine on a body sits at the body's stern");
+}
+// --- a main hull engine follows the stern's height; format 2 files (Z from zero) keep theirs where they were
+{
+  const { P, h } = fresh();
+  h.stations.at(-1).z = -300; h.engines[0].Z = 20;
+  ok(near(G.engineBoxes(h)[0].z, -280), "a main hull engine's Z is measured from the stern");
+  h.style.height = 1.5; h.style.sag = 0.4;
+  const z0 = G.engineBoxes(h)[0].z;
+  G.bakeStyle(h);
+  ok(near(G.engineBoxes(h)[0].z, z0, 0.01), "baking the knobs leaves it there");
+  h.style.height = 2; h.engines[0].Z = 50; // as format 2: 50 x 2 up from zero
+  G.takeSnapshot(h, "Old"); P.version = 2;
+  const q = G.load(G.save(P)), k = q.hulls[0];
+  ok(q.version === G.VERSION && near(G.engineBoxes(k)[0].z, 100, 0.01), "a format 2 engine stays where it was");
+  ok(near(G.engineBoxes(G.load(G.save(q)).hulls[0])[0].z, 100, 0.01), "and isn't moved again by a second load");
+  G.restoreSnapshot(k, k.snapshots[0].id);
+  ok(near(G.engineBoxes(k)[0].z, 100, 0.01), "nor by going back to an old snapshot");
+}
+// --- hollow mouths aren't folds; real folds still are
+{
+  const list = (...a) => { const h = G.newHull("t"); h.stations = a.map(([x, w, z]) => G.newStation(x, w, w, z || 0)); return G.crossings(h).length; };
+  ok(list([-50, 60], [50, 66], [50, 90], [-100, 90]) === 0, "a hollow mouth at the bow is fine");
+  ok(list([200, 90], [-100, 90], [-100, 70], [0, 60]) === 0, "and a hollow nozzle at the stern");
+  ok(list([0, 0], [50, 80], [-100, 90]) === 0, "and a cone-shaped pit with a knife edge");
+  ok(list([-50, 120], [50, 66], [50, 90], [-100, 90]) > 0, "a mouth wider inside than the hull round it is a fold");
+  ok(list([-50, 60, 40], [50, 66], [50, 90], [-100, 90]) > 0, "so is one that breaks out of the side");
+  ok(list([-300, 60], [50, 66], [50, 90], [-100, 90]) > 0, "and one that comes out of the back");
+  ok(list([720, 120], [100, 300], [500, 200], [-600, 280]) > 0, "stations out of order still warn");
+  ok(list([500, 200], [720, 120], [100, 300], [-600, 280]) > 0, "at the bow too");
 }
 
 // --- reference fitting
