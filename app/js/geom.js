@@ -306,6 +306,50 @@
     return d;
   }
   const save = (P) => JSON.stringify(P, null, 2);
+
+  // ---------------------------------------------------------------- uniform scale
+  // The templates above (newHull, newPart, newBody, newEngine, the starter pieces, the default settings) are drawn at
+  // study size: a 13.2 m frigate. Ships are 100 m and up, so the app makes them through these, FULL_SCALE times bigger.
+  const TEMPLATE_LENGTH = 1320, FULL_SCALE = 10;
+  // How much bigger than the templates this hull is: what a new part, body, engine or library piece is scaled by.
+  const templateScale = (hull) => Math.max(0.1, styleFrame(hull).L / TEMPLATE_LENGTH);
+  // The hull's working tolerances (how far parts sink in, how near counts as touching ...) grow with it, so a scaled
+  // hull is the same hull, only bigger. hull.unit: every uniform scale it has had, multiplied (none: 1).
+  const unitOf = (hull) => (num(hull && hull.unit, 1) > 0 ? num(hull && hull.unit, 1) : 1);
+  const scaleKeys = (o, keys, f) => { if (o) for (const k of keys) if (typeof o[k] === "number") o[k] = tidy(o[k] * f); return o; };
+  const XYZ = ["X", "Y", "Z"];
+  const scaleStations = (list, f) => { for (const s of list || []) scaleKeys(s, ["x", "y", "z", "w", "h"], f); };
+  function scalePart(p, f) {
+    for (const k of ["pos", "size", "from", "to"]) scaleKeys(p[k], XYZ, f);
+    scaleKeys(p, ["sweep"], f);
+    if (p.array) { scaleKeys(p.array, ["axisZ", "from", "to", "offset"], f); scaleKeys(p.array.step, XYZ, f); }
+    return p;
+  }
+  function scaleBody(b, f) { scaleKeys(b.pos, XYZ, f); scaleStations(b.stations, f); return b; }
+  const scaleEngine = (e, f) => scaleKeys(e, ["Y", "Z", "length", "width", "height"], f);
+  function scalePiece(pc, f) { const c = clone(pc); for (const p of c.parts || []) scalePart(p, f); for (const b of c.bodies || []) scaleBody(b, f); return c; }
+  // The whole hull f times bigger in every direction, about its origin: stations, bodies, parts, engines, pins, a model
+  // hull's box, the reference, and its snapshots. Angles, tapers, profiles and knobs are shares, so they stay; models
+  // stay too (what places them carries the size). Sockets are the project's (scaleSettings).
+  function scaleHull(hull, f) {
+    if (!(f > 0) || !Number.isFinite(f)) throw new Error("A scale must be above zero.");
+    scaleStations(hull.stations, f);
+    for (const b of hull.bodies || []) scaleBody(b, f);
+    for (const p of hull.parts || []) scalePart(p, f);
+    for (const e of hull.engines || []) scaleEngine(e, f);
+    for (const p of hull.pins || []) scaleKeys(p.Location, XYZ, f);
+    for (const b of [hull.base, hull.lastBase]) if (b) { if (!b.size) { const m = meshOf(hull, b.mesh); if (m) b.size = clone(m.size); } scaleKeys(b.pos, XYZ, f); scaleKeys(b.size, XYZ, f); }
+    if (hull.ref) { hull.ref.scale = tidy(num(hull.ref.scale, 1) * f, 6); scaleKeys(hull.ref.offset, XYZ, f); }
+    if (hull.generated) scaleKeys(hull.generated, ["length"], f);
+    for (const sn of hull.snapshots || []) if (sn.data) scaleHull(sn.data, f);
+    hull.unit = +(unitOf(hull) * f).toPrecision(9);
+    return hull;
+  }
+  // The socket sizes and placement distances with it (every hull in the project shares them).
+  const scaleSettings = (S, f) => scaleKeys(S, ["gridUnit", "spacing", "sampleStep"], f);
+  // A new hull and a new project at the size ships really are.
+  const fullScaleHull = (name) => scaleHull(newHull(name), FULL_SCALE);
+  function fullScaleProject() { const P = newProject(); for (const h of P.hulls) scaleHull(h, FULL_SCALE); scaleSettings(P.settings, FULL_SCALE); return P; }
   function duplicateHull(P, h) {
     const c = clone(h); c.id = newId("hull"); c.name = uniqueName(P, h.name + "_Variant");
     for (const s of c.stations) s.id = newId("st");
@@ -557,16 +601,16 @@
   // Length ranges (cm) and the weapons each class carries: turret size, dorsal / broadside (per side) / ventral counts,
   // the spinal mount's size (null: none, or a chance).
   const CLASS_GEN = {
-    Frigate: { len: [1100, 1600], size: "Small_Weapon", dorsal: [1, 2], broad: [1, 1], ventral: [0, 0], spinal: "Medium_Weapon", spinalOdds: 0.6 },
-    Destroyer: { len: [1600, 2400], size: "Small_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [0, 1], spinal: "Medium_Weapon", spinalOdds: 0.5 },
-    Cruiser: { len: [2500, 3600], size: "Medium_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [1, 1], spinal: "Large_Weapon", spinalOdds: 0.4 },
-    Battlecruiser: { len: [3500, 4800], size: "Large_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [0, 1], spinal: "Large_Weapon", spinalOdds: 0.6 },
-    Battleship: { len: [4500, 6500], size: "Large_Weapon", dorsal: [3, 4], broad: [2, 2], ventral: [1, 2], spinal: "Huge_Weapon", spinalOdds: 0.4 },
-    Industrial: { len: [2000, 3200], size: "Small_Weapon", dorsal: [1, 1], broad: [0, 1], ventral: [0, 0], spinal: null, spinalOdds: 0 },
-    Carrier: { len: [6000, 8500], size: "Medium_Weapon", dorsal: [1, 2], broad: [2, 3], ventral: [0, 1], spinal: null, spinalOdds: 0 },
-    Dreadnought: { len: [7000, 10000], size: "Huge_Weapon", dorsal: [3, 4], broad: [2, 3], ventral: [1, 2], spinal: "Huge_Weapon", spinalOdds: 0.7 },
-    Titan: { len: [12000, 18000], size: "Huge_Weapon", dorsal: [4, 6], broad: [3, 4], ventral: [2, 3], spinal: "Huge_Weapon", spinalOdds: 0.9 },
-    Other: { len: [2000, 3000], size: "Medium_Weapon", dorsal: [1, 2], broad: [1, 1], ventral: [0, 1], spinal: null, spinalOdds: 0.3 },
+    Frigate: { len: [10000, 16000], size: "Small_Weapon", dorsal: [1, 2], broad: [1, 1], ventral: [0, 0], spinal: "Medium_Weapon", spinalOdds: 0.6 },
+    Destroyer: { len: [16000, 24000], size: "Small_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [0, 1], spinal: "Medium_Weapon", spinalOdds: 0.5 },
+    Cruiser: { len: [25000, 36000], size: "Medium_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [1, 1], spinal: "Large_Weapon", spinalOdds: 0.4 },
+    Battlecruiser: { len: [35000, 48000], size: "Large_Weapon", dorsal: [2, 3], broad: [1, 2], ventral: [0, 1], spinal: "Large_Weapon", spinalOdds: 0.6 },
+    Battleship: { len: [45000, 65000], size: "Large_Weapon", dorsal: [3, 4], broad: [2, 2], ventral: [1, 2], spinal: "Huge_Weapon", spinalOdds: 0.4 },
+    Industrial: { len: [20000, 32000], size: "Small_Weapon", dorsal: [1, 1], broad: [0, 1], ventral: [0, 0], spinal: null, spinalOdds: 0 },
+    Carrier: { len: [60000, 85000], size: "Medium_Weapon", dorsal: [1, 2], broad: [2, 3], ventral: [0, 1], spinal: null, spinalOdds: 0 },
+    Dreadnought: { len: [70000, 100000], size: "Huge_Weapon", dorsal: [3, 4], broad: [2, 3], ventral: [1, 2], spinal: "Huge_Weapon", spinalOdds: 0.7 },
+    Titan: { len: [120000, 180000], size: "Huge_Weapon", dorsal: [4, 6], broad: [3, 4], ventral: [2, 3], spinal: "Huge_Weapon", spinalOdds: 0.9 },
+    Other: { len: [20000, 30000], size: "Medium_Weapon", dorsal: [1, 2], broad: [1, 1], ventral: [0, 1], spinal: null, spinalOdds: 0.3 },
   };
   // Which archetypes suit a class (when "any" is asked for).
   const CLASS_ARCH = { Industrial: ["brick", "brick", "carrier", "dagger"], Carrier: ["carrier", "carrier", "brick", "hammer"], Titan: ["cathedral", "dagger", "hammer", "split", "brick"] };
@@ -583,11 +627,12 @@
     const detail = clamp(num(opts.detail, 0.5), 0, 1);
     const L = num(opts.length) > 0 ? num(opts.length) : Math.round(rr(CG.len[0], CG.len[1]) / 10) * 10;
     const B = L * rr(A.beam[0], A.beam[1]), H = L * rr(A.height[0], A.height[1]);
-    const k = L / 1320; // part and body sizes are made for a frigate of 13.2 m
+    const k = L / 1320; // part and body sizes are made for the templates' 13.2 m frigate
     const T = (v) => Math.round(v);
     const h = newHull(`${A.label.split(" ")[0]} ${seed}`);
     h.class = cls; h.sides = pick(A.sides); h.stations = []; h.engines = []; h.arcs = [];
     h.generated = { seed, class: cls, archetype: archKey, length: L, detail };
+    h.unit = FULL_SCALE; // before anything is seated on it
     // --- stations: the silhouette's keys (interior ones jittered), plus midpoints with a little bulge when detailed
     const shape = pick(A.shape), top = rr(A.top[0], A.top[1]), bottom = rr(A.bottom[0], A.bottom[1]);
     const keys = A.keys.map(([t, w, ht, z], i) => {
@@ -610,7 +655,7 @@
       h.stations.push(st);
     }
     // stations must run strictly aft
-    for (let i = 1; i < h.stations.length; i++) if (h.stations[i].x >= h.stations[i - 1].x) h.stations[i].x = h.stations[i - 1].x - 10;
+    for (let i = 1; i < h.stations.length; i++) if (h.stations[i].x >= h.stations[i - 1].x) h.stations[i].x = h.stations[i - 1].x - 100;
     if (A.hook) h.style.hook = tidy(rr(A.hook[0], A.hook[1]), 2);
     if (h.style.hook) h.followSpine = true;
     const at = (t, sf) => surfaceAt(h, xOf(t), sf);
@@ -682,7 +727,7 @@
     }
     if (chance(A.sideFins)) {
       const t = rr(0.04, 0.2), fz = H * rr(0.5, 0.8);
-      PS("curvedFin", seat(t, rr(-20, 20), sunk(fz)), { name: "Side fin", size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(fz) }, mirror: true });
+      PS("curvedFin", seat(t, rr(-20, 20), sunk(fz)), { name: "Side fin", sweep: T(-80 * k), size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(fz) }, mirror: true });
     }
     if (chance(A.ring)) {
       const t = rr(0.3, 0.6), sd = at(t, "side");
@@ -695,7 +740,7 @@
     }
     // radiators: a comb of thin fins standing out of the hull
     // greebles get finer on bigger ships (more of them, smaller), so a capital ship's detail stays in scale
-    const g = clamp(1.5 * Math.sqrt(1320 / L), 0.3, 1);
+    const g = clamp(1.5 * Math.sqrt((TEMPLATE_LENGTH * FULL_SCALE) / L), 0.3, 1);
     const radiators = (t, n, ang, f = 1) => P("box", { name: "Radiators", pos: { X: xOf(t), Y: 0, Z: 0 }, size: { X: T(8 * k * f), Y: T(H * rr(0.1, 0.2) * f), Z: T(25 * k * rr(0.7, 1.3) * f) }, mirror: true, conform: true, layer: "Greebles",
       array: { kind: "spine", count: n, from: xOf(t), to: T(Math.max(xOf(0.03), xOf(t) - (n - 1) * 30 * k * f)), surface: "side", fit: true, angle: T(ang), scaleStep: 0, rotStep: 0 } });
     // plating: thin plates morphed onto the hull along the spine
@@ -949,11 +994,11 @@
         c.pos = { X: base[0], Y: y, Z: z };
         c.rot = Object.assign({}, c.rot, { Roll: num(c.rot?.Roll) + ang });
       } else if (A.kind === "spine" && hull) {
-        const x0 = num(A.from, base[0]), x1 = num(A.to, base[0] - 400);
+        const x0 = num(A.from, base[0]), x1 = num(A.to, base[0] - 400 * unitOf(hull));
         const x = n === 1 ? x0 : x0 + ((x1 - x0) * i) / (n - 1);
         if (A.fit) {
           const ang = A.angle !== undefined ? num(A.angle) : { top: 90, side: 0, bottom: -90 }[A.surface || "top"];
-          const zs = num(c.size?.Z, 0), seat = seatAt(hull, ctx || surfaceCtx(hull), x, ang, zs / 2 - Math.min(0.1 * zs, 5), Object.assign({}, c.rot, { Yaw: num(c.rot?.Yaw) + num(A.rotStep) * i }), num(A.offset));
+          const zs = num(c.size?.Z, 0), seat = seatAt(hull, ctx || surfaceCtx(hull), x, ang, zs / 2 - Math.min(0.1 * zs, 5 * unitOf(hull)), Object.assign({}, c.rot, { Yaw: num(c.rot?.Yaw) + num(A.rotStep) * i }), num(A.offset));
           if (seat) { c.pos = seat.pos; c.rot = seat.rot; out.push(c); }
           continue; // no surface there (past the bow or stern): no copy, rather than one in mid-air
         }
@@ -1039,7 +1084,7 @@
   // first asked for and kept (a few) while the hull's shape is the same.
   const BOXY = ["box", "block", "fin", "sponson", "wedge", "plate"];
   const surfaceCache = new Map();
-  const surfaceKey = (hull) => JSON.stringify([hull.stations, hull.bodies, hull.style, hull.base, hull.sides, hull.symmetric, hull.followSpine, (hull.meshes || []).map((m) => m.id + ":" + m.V.length)]);
+  const surfaceKey = (hull) => JSON.stringify([hull.stations, hull.bodies, hull.style, hull.base, hull.sides, hull.symmetric, hull.followSpine, hull.unit, (hull.meshes || []).map((m) => m.id + ":" + m.V.length)]);
   function withPoly(f) {
     if (f.poly) return f;
     const n = norm(newell(f.pts)), c = centroid(f.pts), fr = frameOf(n);
@@ -1051,8 +1096,8 @@
     if (ctx) return ctx;
     const faces = shellFaces(hull).map(withPoly);
     const scene = makeScene(faces), g = scene[0];
-    const span = g.n ? Math.max(g.mx[0] - g.mn[0], g.mx[1] - g.mn[1], g.mx[2] - g.mn[2]) : 1000;
-    ctx = { scene, frame: styleFrame(hull), reach: 2 * span + 100, cell: Math.max(60, span / 40) };
+    const span = g.n ? Math.max(g.mx[0] - g.mn[0], g.mx[1] - g.mn[1], g.mx[2] - g.mn[2]) : 1000, unit = unitOf(hull);
+    ctx = { scene, frame: styleFrame(hull), unit, reach: 2 * span + 100 * unit, cell: Math.max(60 * unit, span / 40) };
     surfaceCache.set(key, ctx);
     if (surfaceCache.size > 12) surfaceCache.delete(surfaceCache.keys().next().value);
     return ctx;
@@ -1068,7 +1113,7 @@
     let o, t = Infinity;
     const out = {};
     for (const nudge of [0, 0.37, -0.37, 1.9]) {
-      o = add(add(axis, mul(dir, ctx.reach)), mul(side, off + nudge));
+      o = add(add(axis, mul(dir, ctx.reach)), mul(side, off + nudge * ctx.unit));
       t = rayHit(ctx.scene, o, mul(dir, -1), 2 * ctx.reach, 0.05, out);
       if (Number.isFinite(t)) break;
     }
@@ -1101,7 +1146,7 @@
     const tx = num(sized.taperX, 1), ty = num(sized.taperY, 1), sw = num(sized.sweep);
     const up = [R[0][2], R[1][2], R[2][2]], W = (p) => add(ctr, matApply(R, p));
     const nx = clamp(Math.ceil((2 * sx) / ctx.cell), 1, 8), ny = clamp(Math.ceil((2 * sy) / ctx.cell), 1, 8);
-    const sink = Math.min(0.2 * 2 * sz, 10), start = 2 * sz + 50, tmax = start + Math.max(4 * sz, 200);
+    const sink = Math.min(0.2 * 2 * sz, 10 * ctx.unit), start = 2 * sz + 50 * ctx.unit, tmax = start + Math.max(4 * sz, 200 * ctx.unit);
     const B = [], T = [];
     for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) {
       const u = -1 + (2 * i) / nx, v = -1 + (2 * j) / ny;
@@ -1321,13 +1366,13 @@
     const merge = opts.merge !== false, floating = opts.floating || "move";
     const maxParts = num(opts.maxParts, 8), maxTris = num(opts.maxTris, 3000);
     const only = opts.only ? new Set(opts.only) : null;
-    const S = styleOf(hull), f = styleFrame(hull);
+    const S = styleOf(hull), f = styleFrame(hull), unit = unitOf(hull);
     const mainFaces = () => (baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" }));
     const mainG = () => { const g = toGroup(mainFaces().flatMap((x) => faceTris(x.pts))); g.bvh = buildBVH(g.flat, g.n); return g; };
     const span = () => { const g = mainG(); return Math.max(g.mx[0] - g.mn[0], 1); };
     const partUnits = () => unitsOf(hull, hull.parts.map((p) => ["part", p, partFaces(p, hull)]));
     const bodyUnits = () => unitsOf(hull, (hull.bodies || []).map((b) => ["body", b, bodyFaces(b, hull)]));
-    const pad = (u) => Math.max(2, Math.min(0.02 * u.size, 10));
+    const pad = (u) => Math.max(2 * unit, Math.min(0.02 * u.size, 10 * unit));
     // a part's array, baked into one part per copy (each copy's own place and turn)
     const bake = (p) => {
       if (!p.array || num(p.array.count, 1) <= 1) return [p];
@@ -1379,7 +1424,7 @@
             let t = Infinity;
             for (const p of u.pts) t = Math.min(t, rayHit([root, ...attached], p, d, 0.25 * L, 0));
             if (Number.isFinite(t) && len(d) > 0.5) {
-              const sink = Math.min(0.1 * u.size, 5);
+              const sink = Math.min(0.1 * u.size, 5 * unit);
               shift(u.kind, u.ref, mul(d, t + sink));
               report.moved.push(name); moved = true;
             }
@@ -1431,13 +1476,15 @@
           const side = (u) => (u.mn[1] > 1e-3 ? 1 : u.mx[1] < -1e-3 ? -1 : 0);
           const oneSide = parts.every((p) => p.mirror) && orig.every((u) => side(u) !== 0 && side(u) === side(orig[0])) && us.some((u) => u.mirrored);
           const use = oneSide ? orig : us;
-          const tris = csgUnion(use.map((u) => u.tris));
+          // merged at the templates' size (1 / unit), where the weld and cut tolerances suit it, then brought back
+          const tris = csgUnion(use.map((u) => (unit === 1 ? u.tris : u.tris.map((t) => t.map((p) => mul(p, 1 / unit))))));
           if (!tris.length) continue;
           const inTris = use.reduce((n, u) => n + u.tris.length, 0);
-          const sanded = sandTris(tris.map((t) => t.map((p) => unstylePoint(hull, p, f))));
+          const sanded = sandTris(tris.map((t) => t.map((p) => (unit === 1 ? unstylePoint(hull, p, f) : mul(unstylePoint(hull, mul(p, unit), f), 1 / unit)))));
           const built = meshFromTris(`Merged ${parts[0].name}`, sanded.P, sanded.F, { keepStraight: true });
           // a union that comes out much heavier than its parts (many slivers) isn't worth it
           if (!built || built.mesh.open || built.mesh.faces.reduce((n, fc) => n + fc.length - 2, 0) > inTris * 1.5 + 24) { report.skipped.push(parts.map((p) => p.name)); continue; }
+          if (unit !== 1) { built.mesh.V = built.mesh.V.map((v) => tidy(v * unit)); scaleKeys(built.mesh.size, XYZ, unit); built.centre = mul(built.centre, unit); }
           // the model is in the designer's space; its part's size carries the style's scales back out
           const m = built.mesh, rank = { Structure: 0, Detail: 1, Greebles: 2 };
           const layer = parts.map((p) => p.layer || "Detail").sort((a, b) => (rank[a] ?? 1) - (rank[b] ?? 1))[0];
@@ -1516,7 +1563,7 @@
         }
       }
       const W = num(e.width) * S.beam, H = num(e.height) * S.height, Ln = num(e.length) * S.length;
-      const box = (y) => ({ id: e.id, name: e.name, min: [aft - 1, y - W / 2, zc - H / 2], max: [aft + Ln, y + W / 2, zc + H / 2], aft, y, z: zc });
+      const box = (y) => ({ id: e.id, name: e.name, min: [aft - unitOf(hull), y - W / 2, zc - H / 2], max: [aft + Ln, y + W / 2, zc + H / 2], aft, y, z: zc });
       out.push(box(yc));
       if (e.mirror && Math.abs(yc) > 1e-3) out.push(Object.assign(box(-yc), { twin: true }));
     }
@@ -2359,7 +2406,7 @@
     };
     const depthOk = (c, s) => {
       const d = num(S.socketDepth, 0.5) * s;
-      const t = rayHit(groups, add(c.p, mul(c.n, -0.01)), mul(c.n, -1), d * 1.25 + 2, 0.001);
+      const t = rayHit(groups, add(c.p, mul(c.n, -0.01)), mul(c.n, -1), d * 1.25 + 2 * unitOf(hull), 0.001);
       return !Number.isFinite(t);
     };
     const spacingOk = (p, s) => placed.every((h) => {
@@ -2422,7 +2469,7 @@
         if (!pointInPoly(q, f.poly)) continue;
         if (Math.abs(dist) < bd) { bd = Math.abs(dist); bestC = { face: f.index, p: proj, q, n: f.n }; }
       }
-      if (!bestC || bd > 200) { problems.push({ arcId: arc.id, msg: `${arc.name}: a pinned hardpoint is off the hull.` }); continue; }
+      if (!bestC || bd > 200 * unitOf(hull)) { problems.push({ arcId: arc.id, msg: `${arc.name}: a pinned hardpoint is off the hull.` }); continue; }
       const fr = frameAt(bestC, s);
       const mode = fr.flush && depthOk(bestC, s) ? "flush" : "platform";
       const sr = staticRays(bestC, arc, s, mode);
@@ -2732,6 +2779,7 @@
     for (const b of hull.bodies || []) check(rings.filter((r) => r.owner === b.id), `body ${b.name}: `);
     return msgs;
   }
+  const MIN_SHIP = 100; // metres (as scale.js)
   // Validation of a project (the status bar).
   function validate(P, builds) {
     const out = [];
@@ -2744,6 +2792,8 @@
       for (const bd of h.bodies || []) if (bd.stations.length < 2) out.push({ level: "error", hull: h.id, msg: `${h.name}: body ${bd.name} needs at least two stations.` });
       const b0 = builds && builds.get(h.id);
       if (b0 && b0.tris && b0.budget && b0.tris.length > 2 * b0.budget) out.push({ level: "warn", hull: h.id, msg: `${h.name}: ${b0.tris.length} triangles, over twice the ${h.class} target (${b0.budget}).` });
+      const len0 = b0 && b0.bounds ? (b0.bounds.max[0] - b0.bounds.min[0]) / 100 : 0;
+      if (len0 > 0 && len0 < 0.9 * MIN_SHIP) out.push({ level: "warn", hull: h.id, size: true, msg: `${h.name}: ${tidy(len0, 1)} m long; the smallest ships are about ${MIN_SHIP} m. Scale… (top of the panel) makes it bigger.` });
       const b = builds && builds.get(h.id);
       if (b) for (const p of b.problems) out.push({ level: "warn", hull: h.id, arc: p.arcId, msg: p.msg });
       const names = new Set();
@@ -2755,6 +2805,7 @@
   const Geom = {
     FORMAT, VERSION, SIZES, SIZE_SHORT, TYPES, DIRECTIONS, Axes, quatFromMatrix,
     add, sub, mul, dot, cross, len, norm, newell, triangulate, pointInPoly, area2, dirFromYawPitch, tidy, clone, num,
+    TEMPLATE_LENGTH, FULL_SCALE, MIN_SHIP, templateScale, unitOf, scalePart, scaleBody, scaleEngine, scalePiece, scaleHull, scaleSettings, fullScaleHull, fullScaleProject,
     defaultSettings, newProject, newHull, newStation, newPart, newArc, newId, load, save, duplicateHull, uniqueName, sideOf,
     halfProfile, portHalf, ring, profileCoords, loftFaces, loftStations, partFaces, partLocal, bodyFaces, buildFaces, engineBox, engineBoxes, engineSocket, engineSockets, makeScene, rayHit, inside,
     CLASSES, TRI_BUDGET, LAYERS, PART_KINDS, STYLE_NEUTRAL, STYLE_RANGE, newBody, newEngine, upgradeHull, styleOf, effectiveStations, styleScalePoint, keelShift,

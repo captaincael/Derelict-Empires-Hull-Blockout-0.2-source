@@ -6,7 +6,7 @@
 //   Sockets           the blockout's sockets replace the ones it wrote last time; sockets added by hand are kept
 //   WeaponHardpoints  one per hardpoint socket; a hardpoint already on a socket keeps its weapon and name
 //   Mesh              <glb name>.mesh (what the Hyperborea editor builds from the GLB)
-//   MeshBounds*       the hull's bounds; MovementCollision* too, but only for a new ship
+//   MeshBounds*       the hull's bounds; MovementCollision* too, but only for a new ship (scaled when the hull was)
 //   Pawn.EngineSocketName
 //   editor.model      the GLB at scale 100, no rotation (it lands in place)
 //   editor.blockout   which hull it came from and which sockets it owns (so the next export finds and updates it)
@@ -47,7 +47,7 @@ function loadModel(js) {
   return require(path.join(js, "model.js"));
 }
 
-// o: { deships, create, ship (name), hullId, hullName, glb (path), data: Geom.shipData, designerDir }
+// o: { deships, create, ship (name), hullId, hullName, unit (Geom.unitOf), glb (path), data: Geom.shipData, designerDir }
 function exportToDeships(o, M) {
   let P, existed = fs.existsSync(o.deships);
   if (existed) P = M.load(fs.readFileSync(o.deships, "utf8"));
@@ -62,6 +62,15 @@ function exportToDeships(o, M) {
   const prev = new Set(((it.editor.blockout && it.editor.blockout.sockets) || []).map((n) => n.toLowerCase()));
   const now = new Set(o.data.Sockets.map((s) => s.Name.toLowerCase()));
   const mine = (name) => prev.has(String(name).toLowerCase()) || now.has(String(name).toLowerCase());
+  // The hull was scaled since its last export (unit: all its uniform scales, multiplied): what the blockout doesn't
+  // write is scaled with it, so the ship stays in proportion.
+  const unit = o.unit > 0 ? o.unit : 1, was = it.editor.blockout && it.editor.blockout.hullId === o.hullId ? it.editor.blockout.unit || 1 : unit;
+  const grow = unit / was, scaled = !created && Math.abs(grow - 1) > 1e-6 ? grow : 0;
+  if (scaled) {
+    const by = (v) => { if (v) for (const c of ["X", "Y", "Z"]) if (typeof v[c] === "number") v[c] = +(v[c] * scaled).toFixed(3); };
+    by(d.MovementCollisionCenter); by(d.MovementCollisionExtent); by(d.EngineMeshScale);
+    for (const s of d.Sockets || []) if (!mine(s.Name)) by(s.Location);
+  }
   // Sockets: hand-made ones stay, the blockout's are replaced.
   const ownSockets = (d.Sockets || []).filter((s) => !mine(s.Name));
   M.set(d, "Sockets", ownSockets.concat(o.data.Sockets.map((s) => JSON.parse(JSON.stringify(s)))), "ship");
@@ -85,13 +94,13 @@ function exportToDeships(o, M) {
   }
   if (o.data.EngineSocketName) M.set(d, "Pawn.EngineSocketName", o.data.EngineSocketName, "ship");
   it.editor.model = { path: o.glb, scale: 100, rot: [0, 0, 0], offset: [0, 0, 0] };
-  it.editor.blockout = { hullId: o.hullId, hull: o.hullName, glb: o.glb, sockets: o.data.Sockets.map((s) => s.Name), exported: new Date().toISOString() };
+  it.editor.blockout = { hullId: o.hullId, hull: o.hullName, glb: o.glb, unit, sockets: o.data.Sockets.map((s) => s.Name), exported: new Date().toISOString() };
   if (!it.editor.notes) it.editor.notes = `Blocked out in the Hull Blockout tool (hull ${o.hullName}).`;
   // Backup beside it (not .deships.bak: that's the Ship Designer's own autosave).
   if (existed) fs.copyFileSync(o.deships, o.deships + ".prev");
   fs.mkdirSync(path.dirname(o.deships), { recursive: true });
   fs.writeFileSync(o.deships, M.save(P), "utf8");
-  return { created, createdProject: !existed, ship: it.name, file: it.file, sockets: o.data.Sockets.length, keptSockets: ownSockets.length, keptHardpoints: ownHps.length, keptWeapons, ships: P.ships.length };
+  return { created, createdProject: !existed, ship: it.name, file: it.file, sockets: o.data.Sockets.length, keptSockets: ownSockets.length, keptHardpoints: ownHps.length, keptWeapons, scaled, ships: P.ships.length };
 }
 
 function launch(exe, file) {

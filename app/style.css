@@ -111,6 +111,10 @@ code{background:#262626;border-radius:3px;padding:0 4px;font-size:12px}
 .vlabels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .vlabel{position:absolute;left:0;top:0;font-size:11px;color:#cfe3ff;background:#0d1520c0;padding:0 5px;border-radius:3px;white-space:nowrap}
 .vlabel.sel{color:#ffd166;border:1px solid #ffd16688}
+.vlabel.dim{z-index:1;font-size:12px;font-weight:600;color:#fff;background:#0d1520e0;padding:1px 6px}
+.vlabel.cmp{color:#dcc4ff}
+.sizebar{margin:4px 0;color:var(--dim)}
+.sizebar b{color:#fff;margin:0 6px}
 #vtools{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 #vtools .seg{display:flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden}
 #vtools .seg button{border:none;border-radius:0}

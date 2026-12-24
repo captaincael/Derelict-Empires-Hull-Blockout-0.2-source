@@ -24,6 +24,12 @@ points the Hyperborea editor at (it opens `.dehull` files).
 
 - **Hulls** (left): a project (`.dehull`, one JSON file) holds a family of hulls; *Duplicate* (Ctrl+D) makes a
   variant with its own copy of everything.
+- **Size**: everything shown or typed is in **metres**, here and in the Ship Designer (the files keep the game's cm).
+  Length × beam × height is at the top of the panel and drawn beside the ship (*Dimensions*). **Scale…** makes the ship
+  bigger or smaller, the same in every direction: type a length, beam, height or factor, or take a Star Citizen ship's
+  length; for this hull or every hull in the project, with or without the project's socket sizes. *Compare* puts a Star
+  Citizen ship's box (length × beam × height) beside it. The smallest ships are about 100 m: new hulls start at 136 m,
+  generated classes run from 100 m (frigates) to 1.8 km (titans), and a hull well under 100 m gets a warning.
 - **Hull**: spine and cross-sections, for the main hull or (the *Editing* list) any body. Stations loft in list
   order, bow first (▲ ▼ reorder them); each is a profile lofted to the next. A profile is `poly` (a regular polygon
   with a flat top), `box` (chamfered) or `custom` (drag the starboard points in the profile box, or select a point
@@ -133,14 +139,15 @@ One dialog, two ways out.
 
 The default place is `Content/assets/Meshes/Ship_Meshes/<Name>/` in the Hyperborea project next to the tool; the
 hull remembers where it last exported. glTF is metres, Y up: game (X, Y, Z) cm -> glTF (X, Z, Y) / 100, the same
-mapping as the Ship Designer, which reads a glTF model at scale 100 with no rotation, so the hull lands in place.
+mapping as the Ship Designer, which reads a glTF model at scale 100 (a file unit of 1 m) with no rotation, so the hull lands in place.
 
 **Ship Designer**: writes the GLB, then adds this hull's ship to a `.deships` project (an existing one, or *New…*),
 or updates it if it's already there (found by the hull it came from, else by name), and can open the project in
 the Ship Designer. The ship is made with the Ship Designer's own model code (`shipdesigner.js` loads its
 `app/js/model.js` and `schema.js` from the installed copy next to this tool, else its source), so every other field
 is at the designer's defaults in the game's key order. Written: `Sockets` (the blockout's replace the ones it wrote
-last time; hand-made sockets stay), `WeaponHardpoints` (a weapon already chosen on a socket is kept), `Mesh`
+last time; hand-made sockets stay, and if the hull was scaled since the last export they, the collision box and the
+engine mesh are scaled with it), `WeaponHardpoints` (a weapon already chosen on a socket is kept), `Mesh`
 (`<glb name>.mesh`), the mesh bounds (and the collision box, for a new ship only), `Pawn.EngineSocketName`, and the
 model (the GLB at scale 100). The project is backed up to `.deships.bak` first. Close the project in the Ship
 Designer before exporting into it, or it keeps its own copy. Then pick weapons there and *Export to game*.
@@ -152,6 +159,7 @@ Designer before exporting into it, or it keeps its own copy. Then pick weapons t
 | `main.js` | Electron main process: window, file dialogs, export (GLB + sidecar), the `.dehull` passed by the editor |
 | `shipdesigner.js` | Export to the Ship Designer: find it, add / update the ship in a `.deships`, launch it |
 | `preload.js` | Safe bridge (`window.native`) |
+| `app/js/scale.js` | cm to metres, the dimension lines, the Star Citizen sizes. The same file in both tools: change both |
 | `app/js/geom.js` | Everything without a DOM: project model, loft, parts, model import (glTF reader, weld, flat-face merge), ray casting, solver, heatmap, socket cutting, GLB |
 | `app/js/viewer.js` | three.js viewport: mesh, edges, stations, gizmo, locators, arc fans, heat dots |
 | `app/js/app.js` | Controller: hull list, tabs, profile editor, undo, files, export |
@@ -161,4 +169,4 @@ Designer before exporting into it, or it keeps its own copy. Then pick weapons t
 | `test/ui.js` | Drives the real app with Playwright (borrowed from the Research Designer's node_modules), exports to a temp folder |
 | `test/make_icon.js` | Draws `icon.png` / `icon.ico` |
 
-Units and axes are the game's (Unreal's): cm, degrees; X forward, Y right, Z up.
+Stored units and axes are the game's (Unreal's): cm, degrees; X forward, Y right, Z up. The app shows metres.

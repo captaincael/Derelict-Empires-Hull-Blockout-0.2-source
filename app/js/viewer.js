@@ -7,10 +7,10 @@ import * as THREE from "../vendor/three/build/three.module.js";
 import { OrbitControls } from "../vendor/three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "../vendor/three/examples/jsm/controls/TransformControls.js";
 
-const G = window.Geom;
+const G = window.Geom, U = window.Scale;
 const T = (p) => new THREE.Vector3(p[0], p[2], p[1]);
 const fromT = (v) => [v.x, v.z, v.y];
-const COL = { hull: 0x8a929c, body: 0x8f97a1, part: 0x949ba6, platform: 0x9b927f, socket: 0x24272c, edge: 0x15181c, station: 0x5aa2ff, bodyStation: 0x7bd88f, sel: 0xffd166, engine: 0xe58a3a, pin: 0xff6ad5, ref: 0x9fc6ff, pt: 0xffffff };
+const COL = { hull: 0x8a929c, body: 0x8f97a1, part: 0x949ba6, platform: 0x9b927f, socket: 0x24272c, edge: 0x15181c, station: 0x5aa2ff, bodyStation: 0x7bd88f, sel: 0xffd166, engine: 0xe58a3a, pin: 0xff6ad5, ref: 0x9fc6ff, pt: 0xffffff, dim: 0xe8edf3, compare: 0xc79bff };
 const TYPE_COL = { Ballistic_Hardpoint: 0xe0b341, Missile_Hardpoint: 0xe5605f, Energy_Hardpoint: 0x4fc3f7, Hybrid_Hardpoint: 0xb388ff, Composite_Hardpoint: 0x7bd88f };
 const TINTS = { Gold: 0xc9a54a, Steel: 0x7f93a8, Verdigris: 0x5f9c8a, Rust: 0xa9654a, Bone: 0xd8cfbd };
 const heatColor = (v) => {
@@ -55,7 +55,7 @@ class Viewer {
     this.ray.params.Line = { threshold: 6 };
     this.pickables = [];
     this.ctx = {};
-    this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, ref: true, look: "shaded", tint: "Steel", ortho: false, hidden: {}, locked: {} };
+    this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, ref: true, look: "shaded", tint: "Steel", ortho: false, dims: true, compare: "", hidden: {}, locked: {} };
     let down = null;
     this.renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
     this.renderer.domElement.addEventListener("pointerup", (e) => {
@@ -117,6 +117,39 @@ class Viewer {
     return mesh;
   }
 
+  // Handles, markers and the near and far planes follow the ship's size: k is 1 for a 14 m hull, 10 for a 140 m one.
+  fitSizes(span) {
+    this.k = Math.max(0.5, span / 1400);
+    this.ray.params.Line.threshold = 6 * this.k;
+    const near = Math.max(1, span / 2000), far = Math.max(400000, span * 60);
+    if (this.persp.near !== near || this.persp.far !== far) { this.persp.near = near; this.persp.far = far; this.persp.updateProjectionMatrix(); this.ortho.near = -far; this.ortho.far = far; this.ortho.updateProjectionMatrix(); }
+  }
+  // Length, beam and height beside the ship, and the reference ship's box if one is chosen.
+  showDims(b, sil) {
+    if (!this.dimGroup) { this.dimGroup = new THREE.Group(); this.scene.add(this.dimGroup); }
+    this.clear(this.dimGroup);
+    for (const l of this.dimLabels || []) l.el.remove();
+    this.dimLabels = []; this.compareBounds = null;
+    if (!b || !b.tris || !b.tris.length) return;
+    const { min, max } = b.bounds;
+    const lines = (segs, color, opacity) => {
+      const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs.flat().map(T)), new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+      this.dimGroup.add(l);
+    };
+    const label = (text, p, cls, seg) => { const el = document.createElement("div"); el.className = "vlabel " + cls; el.textContent = text; this.host.querySelector(".vlabels").appendChild(el); this.dimLabels.push({ el, p: T(p), seg: seg && seg.map(T), text }); };
+    if (this.opts.dims) {
+      const d = U.dimensions(min, max), color = sil ? 0x333333 : COL.dim;
+      lines(d.lines.flatMap((l) => [[l.a, l.b], ...l.ticks]), color, 0.9);
+      for (const l of d.lines) label(l.text, G.mul(G.add(l.a, l.b), 0.5), "dim", [l.a, l.b]);
+    }
+    const c = this.opts.compare && U.compareBox(this.opts.compare, min, max);
+    if (c) {
+      lines(U.boxEdges(c.min, c.max), COL.compare, 0.9);
+      label(c.text, [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, c.max[2]], "dim cmp");
+      this.compareBounds = new THREE.Box3().setFromPoints([T(c.min), T(c.max)]);
+    }
+  }
+
   // hull: the hull's data; b: Geom.build's result; sel: { kind, id }; heat: Geom.heat's points or null
   // meshOnly (during a gizmo drag): redo the mesh and edges, keep the overlays and the gizmo's object.
   show(hull, b, sel, heat, meshOnly) {
@@ -125,10 +158,10 @@ class Viewer {
     this.renderer.setClearColor(sil ? 0xffffff : 0x15171a);
     this.grid.visible = !sil;
     this.clear(this.root);
-    if (!meshOnly) { this.clear(this.overlay); this.labels.innerHTML = ""; this.labelList = []; }
+    if (!meshOnly) { this.clear(this.overlay); this.labels.innerHTML = ""; this.labelList = []; this.dimLabels = []; }
     this.pickables = this.pickables.filter((o) => meshOnly && o.userData.kind !== "surface");
     this.showRef(this.ctx && this.ctx.refTris);
-    if (!hull || !b) { this.gizmo.detach(); return; }
+    if (!hull || !b) { this.showDims(null); this.gizmo.detach(); return; }
     const mesh = this.meshOf(b, heat, look, this.opts.hidden);
     this.root.add(mesh); this.pickables.push(mesh); this.mesh = mesh;
     // --- edges: the face outlines (not the triangles), and socket rims
@@ -144,8 +177,11 @@ class Viewer {
     if (bb.isEmpty()) bb.set(new THREE.Vector3(-500, -200, -200), new THREE.Vector3(500, 200, 200));
     const span = Math.max(400, bb.getSize(new THREE.Vector3()).length());
     this.grid.scale.setScalar(span / 2000);
-    this.grid.position.set(0, bb.min.y - 40, 0);
+    if (!meshOnly) this.fitSizes(span);
+    const kk = this.k;
+    this.grid.position.set(0, bb.min.y - 40 * kk, 0);
     this.bounds = bb;
+    this.showDims(b, sil);
     if (meshOnly) { this.refreshStations(hull); return; }
     if (sil) { this.gizmo.detach(); return; }
     // --- stations: rings of the main hull and every body; handles for the ones being edited
@@ -174,34 +210,34 @@ class Viewer {
     // --- engine keep-outs
     for (const e of b.engineBoxes || []) {
       const size = [e.max[0] - e.min[0], e.max[1] - e.min[1], e.max[2] - e.min[2]];
-      const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0], size[2], size[1])), new THREE.LineDashedMaterial({ color: COL.engine, dashSize: 12, gapSize: 8 }));
+      const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0], size[2], size[1])), new THREE.LineDashedMaterial({ color: COL.engine, dashSize: 12 * kk, gapSize: 8 * kk }));
       box.computeLineDistances();
       box.position.copy(T([(e.min[0] + e.max[0]) / 2, (e.min[1] + e.max[1]) / 2, (e.min[2] + e.max[2]) / 2]));
       this.overlay.add(box);
     }
-    if (this.opts.hardpoints) for (const es of b.engines || []) this.locator(es, COL.engine, 30, es.Name, false);
+    if (this.opts.hardpoints) for (const es of b.engines || []) this.locator(es, COL.engine, 30 * kk, es.Name, false);
     // --- hardpoints and their arcs
     if (this.opts.hardpoints) for (const h of b.hardpoints) {
       const on = (this.sel.kind === "hardpoint" && this.sel.id === h.name) || (this.sel.kind === "arc" && this.sel.id === h.arcId);
       const color = on ? COL.sel : TYPE_COL[h.type] || 0xffffff;
       const r = h.side / 2;
-      const sq = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, q]) => T(G.add(G.add(h.pos, G.mul(h.axes.X, a * r * 1.06)), G.add(G.mul(h.axes.Y, q * r * 1.06), G.mul(h.axes.Z, 0.6)))));
+      const sq = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, q]) => T(G.add(G.add(h.pos, G.mul(h.axes.X, a * r * 1.06)), G.add(G.mul(h.axes.Y, q * r * 1.06), G.mul(h.axes.Z, 0.6 * kk)))));
       const sl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sq), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
       sl.renderOrder = 6; this.overlay.add(sl);
-      const pick = new THREE.Mesh(new THREE.SphereGeometry(Math.max(8, r * 0.35), 10, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: on ? 0.9 : 0.55, depthTest: false }));
+      const pick = new THREE.Mesh(new THREE.SphereGeometry(Math.max(8 * kk, r * 0.35), 10, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: on ? 0.9 : 0.55, depthTest: false }));
       pick.position.copy(T(h.turret)); pick.renderOrder = 6; pick.userData = { kind: "hardpoint", id: h.name };
       this.overlay.add(pick); this.pickables.push(pick);
-      this.locator(h.socket, color, Math.max(20, h.side * 0.6), h.name, on);
+      this.locator(h.socket, color, Math.max(20 * kk, h.side * 0.6), h.name, on);
       if (this.opts.arcs && (on || this.sel.kind !== "arc" && this.sel.kind !== "hardpoint")) this.arcFan(h, color, on);
     }
     if (this.opts.hardpoints) for (const pin of hull.pins || []) {
-      const m = new THREE.Mesh(new THREE.OctahedronGeometry(9), new THREE.MeshBasicMaterial({ color: COL.pin, depthTest: false }));
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(9 * kk), new THREE.MeshBasicMaterial({ color: COL.pin, depthTest: false }));
       m.position.copy(T([pin.Location.X, pin.Location.Y, pin.Location.Z])); m.renderOrder = 7; this.overlay.add(m);
     }
     // --- heat dots
     if (heat && heat.length) {
       const hp = [], hc = [];
-      for (const h of heat) { if (h.v < 0) continue; const p = G.add(h.p, G.mul(h.n, 1.5)); hp.push(p[0], p[2], p[1]); const cc = heatColor(h.v); hc.push(cc.r, cc.g, cc.b); }
+      for (const h of heat) { if (h.v < 0) continue; const p = G.add(h.p, G.mul(h.n, 1.5 * kk)); hp.push(p[0], p[2], p[1]); const cc = heatColor(h.v); hc.push(cc.r, cc.g, cc.b); }
       const hg = new THREE.BufferGeometry(); hg.setAttribute("position", new THREE.Float32BufferAttribute(hp, 3)); hg.setAttribute("color", new THREE.Float32BufferAttribute(hc, 3));
       this.overlay.add(new THREE.Points(hg, new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, vertexColors: true })));
     }
@@ -239,9 +275,9 @@ class Viewer {
       const line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: on ? COL.sel : base, transparent: true, opacity: on ? 1 : mine ? 0.8 : 0.3, depthTest: !on }));
       this.ringLines.add(line);
       if (!mine) continue;
-      const hd = new THREE.Mesh(new THREE.SphereGeometry(on ? 9 : 7, 12, 8), new THREE.MeshBasicMaterial({ color: on ? COL.sel : base, depthTest: false }));
+      const hd = new THREE.Mesh(new THREE.SphereGeometry((on ? 9 : 7) * this.k, 12, 8), new THREE.MeshBasicMaterial({ color: on ? COL.sel : base, depthTest: false }));
       hd.renderOrder = 5;
-      hd.position.copy(T(G.add(r.top, [0, 0, 30])));
+      hd.position.copy(T(G.add(r.top, [0, 0, 30 * this.k])));
       hd.userData = { kind: "station", id: r.id, owner: r.owner };
       this.stationGroup.add(hd); this.pickables.push(hd);
       if (on && sel.kind === "station") { this.attach(hd, { kind: "station", id: r.id, owner: r.owner }, { x: true, y: true, z: false }); this.attachedStation = true; }
@@ -252,7 +288,7 @@ class Viewer {
         if (r.asymmetric && r.station.ptsPort) r.ring.slice(m).reverse().forEach((p, i) => pts.push({ p, i, side: -1 }));
         for (const q of pts) {
           const pon = sel.kind === "stpt" && sel.i === q.i && sel.side === q.side;
-          const ph = new THREE.Mesh(new THREE.BoxGeometry(pon ? 10 : 7, pon ? 10 : 7, pon ? 10 : 7), new THREE.MeshBasicMaterial({ color: pon ? COL.sel : COL.pt, depthTest: false }));
+          const ph = new THREE.Mesh(new THREE.BoxGeometry(...Array(3).fill((pon ? 10 : 7) * this.k)), new THREE.MeshBasicMaterial({ color: pon ? COL.sel : COL.pt, depthTest: false }));
           ph.renderOrder = 6; ph.position.copy(T(q.p));
           ph.userData = { kind: "stpt", id: r.id, owner: r.owner, i: q.i, side: q.side };
           this.stationGroup.add(ph); this.pickables.push(ph);
@@ -304,7 +340,7 @@ class Viewer {
     const a = this.hull.arcs.find((x) => x.id === h.arcId);
     if (!a) return;
     const yaw0 = h.mirrored ? -a.yaw : a.yaw, H = Math.min(360, a.h), V = Math.min(180, a.v);
-    const R = Math.max(80, h.side * 3);
+    const R = Math.max(80 * this.k, h.side * 3);
     const nh = Math.max(2, Math.ceil(H / 10) + 1), nv = Math.max(2, Math.ceil(V / 10) + 1);
     const pts = [], idx = [];
     for (let i = 0; i < nh; i++) for (let j = 0; j < nv; j++) {
@@ -326,8 +362,16 @@ class Viewer {
     if (H < 360) this.overlay.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([o, corner(0, 0), o, corner(nh - 1, 0), o, corner(0, nv - 1), o, corner(nh - 1, nv - 1)]), lm));
   }
   placeLabels() {
-    if (!this.labelList || !this.labelList.length) return;
     const w = this.host.clientWidth, h = this.host.clientHeight;
+    // dimensions: centred on their line; one seen end on (the height, from above) goes
+    for (const l of this.dimLabels || []) {
+      const px = (q) => { const v = q.clone().project(this.camera); return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h, v.z]; };
+      const at = px(l.p), ends = l.seg && l.seg.map(px);
+      l.at = at[2] < 1 && (!ends || Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) > 14) ? at : null;
+      l.el.style.display = l.at ? "" : "none";
+      if (l.at) l.el.style.transform = `translate(${at[0]}px, ${at[1]}px) translate(-50%, -50%)`;
+    }
+    if (!this.labelList || !this.labelList.length) return;
     for (const l of this.labelList) {
       const v = l.p.clone().project(this.camera);
       const vis = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2;
@@ -353,19 +397,32 @@ class Viewer {
   setPlacing(on) { this.placing = on; this.renderer.domElement.style.cursor = on ? "crosshair" : ""; }
   // Camera presets: persp, top, side, front, aft, under; frame the hull.
   view(kind) {
-    const bb = this.bounds || new THREE.Box3(new THREE.Vector3(-500, -200, -200), new THREE.Vector3(500, 200, 200));
+    const bb = this.bounds ? (this.compareBounds ? this.bounds.clone().union(this.compareBounds) : this.bounds) : new THREE.Box3(new THREE.Vector3(-500, -200, -200), new THREE.Vector3(500, 200, 200));
     const c = bb.getCenter(new THREE.Vector3()), r = Math.max(200, bb.getSize(new THREE.Vector3()).length() * 0.5);
-    const d = r / Math.tan((this.persp.fov * Math.PI) / 360) * 1.1;
+    const d = r / Math.tan((this.persp.fov * Math.PI) / 360) * 1.15 / Math.min(1, this.persp.aspect); // (a narrow view stands further back)
     const dirs = { persp: [0.75, 0.5, 0.85], top: [0, 1, 0.0001], side: [0.0001, 0, 1], front: [1, 0.0001, 0], aft: [-1, 0.15, 0.0001], under: [0, -1, 0.0001] };
     const v = new THREE.Vector3(...(dirs[kind] || dirs.persp)).normalize().multiplyScalar(d);
     this.camera.position.copy(c).add(v);
     this.controls.target.copy(c);
     this.camera.up.set(0, 1, 0);
-    if (this.opts.ortho) { this.orthoHalf = r * 1.1; this.fitOrtho(); this.ortho.zoom = 1; this.ortho.updateProjectionMatrix(); }
+    if (this.opts.ortho) { this.orthoHalf = r * 1.15 / Math.min(1, this.persp.aspect); this.fitOrtho(); this.ortho.zoom = 1; this.ortho.updateProjectionMatrix(); }
     this.controls.update();
   }
   set(opt, v) { this.opts[opt] = v; }
-  snapshot() { return this.renderer.domElement.toDataURL("image/png"); }
+  // The view as a PNG, with the dimensions' numbers (they're page elements, not in the canvas) drawn on.
+  snapshot() {
+    const src = this.renderer.domElement, labels = (this.dimLabels || []).filter((l) => l.at);
+    if (!labels.length) return src.toDataURL("image/png");
+    const c = document.createElement("canvas"); c.width = src.width; c.height = src.height;
+    const g = c.getContext("2d"), k = src.width / Math.max(1, this.host.clientWidth);
+    g.drawImage(src, 0, 0); g.font = `600 ${12 * k}px "Segoe UI", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+    for (const l of labels) {
+      const [x, y] = [l.at[0] * k, l.at[1] * k], w = g.measureText(l.text).width + 12 * k;
+      g.fillStyle = "#0d1520e0"; g.fillRect(x - w / 2, y - 9 * k, w, 18 * k);
+      g.fillStyle = "#ffffff"; g.fillText(l.text, x, y);
+    }
+    return c.toDataURL("image/png");
+  }
   // A small picture of a hull (variations): its own scene and an offscreen renderer, three-quarter view.
   thumbnail(hull, b, w = 220, h = 150) {
     if (!this.thumbR) { this.thumbR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); }
@@ -376,7 +433,7 @@ class Viewer {
     const m = this.meshOf(b, null, this.opts.look === "silhouette" ? "silhouette" : this.opts.look, this.opts.hidden);
     sc.add(m);
     const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3()), r = Math.max(100, bb.getSize(new THREE.Vector3()).length() * 0.5);
-    const cam = new THREE.PerspectiveCamera(32, w / h, 1, 400000);
+    const cam = new THREE.PerspectiveCamera(32, w / h, Math.max(1, r / 500), Math.max(400000, r * 20));
     cam.position.copy(c).add(new THREE.Vector3(0.75, 0.5, 0.85).normalize().multiplyScalar(r / Math.tan((32 * Math.PI) / 360) * 1.05));
     cam.lookAt(c);
     R.render(sc, cam);

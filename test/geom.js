@@ -600,5 +600,47 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   }
 }
 
+// --- units and uniform scale
+{
+  const U = require("../app/js/scale.js");
+  ok(U.toM(13200) === 132 && U.toCm(4.25) === 425 && U.sizeText([13200, 3200, 425]) === "132.0 × 32.0 × 4.25 m", "cm in the data, metres on screen");
+  const d = U.dimensions([-100, -20, -10], [100, 20, 10]);
+  ok(d.lines.map((l) => l.text).join() === "Length 2 m,Beam 0.4 m,Height 0.2 m", "dimension lines: length X, beam Y, height Z");
+  const c = U.compareBox("Aegis Javelin", [-100, -20, -10], [100, 20, 10]);
+  ok(near(c.max[0] - c.min[0], 46990) && c.max[1] < -20 && c.min[2] === -10, "the reference ship's box sits beside the ship, on its floor");
+
+  // A hull with one of everything, scaled: the same build, only bigger.
+  const { P, h, S } = fresh();
+  h.bodies.push(G.newBody("pod", { X: -100, Y: 260, Z: 0 }));
+  h.parts.push(Object.assign(G.newPart("block", { X: -100, Y: 0, Z: 140 }), { conform: true }), G.newPart("strut", { X: 0, Y: 100, Z: 0 }));
+  h.parts.push(Object.assign(G.newPart("plate", { X: 200, Y: 0, Z: 130 }), { array: { kind: "spine", count: 4, from: 300, to: -200, surface: "top", fit: true, offset: 40 } }));
+  h.parts.push(Object.assign(G.newPart("fin", { X: -300, Y: 0, Z: 160 }), { array: { kind: "line", count: 3, step: { X: -60, Y: 0, Z: 0 } } }));
+  h.style.hook = 0.2; h.style.beam = 1.1;
+  h.pins.push({ arcId: h.arcs[1].id, Location: { X: 0, Y: 0, Z: 125 } });
+  G.takeSnapshot(h, "Before");
+  const b0 = G.build(h, S), h10 = G.scaleHull(G.clone(h), 10), S10 = G.scaleSettings(G.clone(S), 10), b10 = G.build(h10, S10);
+  const same = (a, b, e) => [0, 1, 2].every((k) => Math.abs(a[k] * 10 - b[k]) <= e);
+  ok(same(b0.bounds.min, b10.bounds.min, 0.5) && same(b0.bounds.max, b10.bounds.max, 0.5), "x10: length, beam and height all x10");
+  ok(b0.faces.length === b10.faces.length && b0.faces.every((f, i) => f.pts.every((q, j) => same(q, b10.faces[i].pts[j], 1.5))), "x10: every point of every face, fitted and conformed parts too");
+  ok(b0.hardpoints.length === b10.hardpoints.length && b0.hardpoints.every((q, i) => q.name === b10.hardpoints[i].name && same(q.pos, b10.hardpoints[i].pos, 5)), "x10 with its sockets: the same hardpoints in the same places");
+  ok(h10.unit === 10 && h10.snapshots[0].data.stations[0].x === h.stations[0].x * 10, "snapshots scale too");
+  const back = G.scaleHull(G.clone(h10), 0.1); delete back.unit; delete back.snapshots[0].data.unit;
+  ok(JSON.stringify(back) === JSON.stringify(h), "x0.1 gives the hull back");
+  for (const seed of [1, 3, 5]) { // Tidy merges and moves the same parts at either size
+    const g = G.generateHull({ seed, class: "Cruiser", tidy: false, weapons: false, detail: 0.4 }), k = G.templateScale(g);
+    for (const [name, X, Z, size] of [["TidyA", -100, 150, { X: 160, Y: 80, Z: 60 }], ["TidyB", -40, 190, { X: 80, Y: 50, Z: 50 }], ["TidyFloat", -450, 380, { X: 40, Y: 40, Z: 20 }]]) g.parts.push(G.scalePart(Object.assign(G.newPart("box"), { name, pos: { X, Y: 0, Z }, size }), k));
+    const g10 = G.scaleHull(G.clone(g), 10), r1 = G.tidyParts(g, {}), r10 = G.tidyParts(g10, {});
+    const b1 = G.boundsOf({ bounds: G.build(g, S).bounds }).MeshBoundsExtent, b2 = G.boundsOf({ bounds: G.build(g10, S10).bounds }).MeshBoundsExtent;
+    ok(JSON.stringify(r1) === JSON.stringify(r10) && near(b1.X * 10, b2.X, 1) && near(b1.Z * 10, b2.Z, 1), `Tidy does the same at x10 (seed ${seed}: ${r1.merged.length} merged)`);
+  }
+  let threw = 0; for (const f of [0, -1, NaN, Infinity]) try { G.scaleHull(G.clone(h), f); } catch (e) { threw++; }
+  ok(threw === 4, "a scale of zero or less is refused");
+  const small = G.validate(P, new Map([[h.id, b0]])).some((x) => x.size), big = G.validate({ hulls: [h10] }, new Map([[h10.id, b10]])).some((x) => x.size);
+  ok(small && !big, "a hull well under 100 m gets a warning, a full size one doesn't");
+  const F = G.fullScaleProject(), fb = G.build(F.hulls[0], F.settings), L = (fb.bounds.max[0] - fb.bounds.min[0]) / 100;
+  ok(L > 100 && L < 160 && fb.hardpoints.length >= 4, `a new project's frigate is ${L} m`);
+  ok(Object.values(G.CLASS_GEN).every((x) => x.len[0] >= 10000), "every generated class starts at 100 m or more");
+}
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

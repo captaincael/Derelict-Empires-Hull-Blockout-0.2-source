@@ -26,8 +26,8 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
   await shot("02-station-custom");
   // Width edit through the table.
   const w = page.locator('tr.on input[data-k="w"]');
-  await w.fill("380"); await w.press("Enter");
-  ok(await page.evaluate(() => window.HB.P.hulls[0].stations.some((s) => s.w === 380)), "table edit changes the station");
+  await w.fill("38"); await w.press("Enter");
+  ok(await page.evaluate(() => window.HB.P.hulls[0].stations.some((s) => s.w === 3800)), "table edit in metres changes the station (kept in cm)");
 
   // Parts: a superstructure, moved by a simulated gizmo drag (one undo step).
   await page.click('.tabs button:has-text("Parts")');
@@ -35,13 +35,13 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
   await shot("03-part");
   const moved = await page.evaluate(() => {
     const v = window.HB.viewer, t = v.dragTarget;
-    v.cb.onDragStart(t); v.gizmo.object.position.x -= 150; v.cb.onDrag(t, [v.gizmo.object.position.x, v.gizmo.object.position.z, v.gizmo.object.position.y]); v.cb.onDragEnd(t);
+    v.cb.onDragStart(t); v.gizmo.object.position.x -= 1500; v.cb.onDrag(t, [v.gizmo.object.position.x, v.gizmo.object.position.z, v.gizmo.object.position.y]); v.cb.onDragEnd(t);
     return window.HB.P.hulls[0].parts[0].pos.X;
   });
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+z");
   const undone = await page.evaluate(() => window.HB.P.hulls[0].parts[0].pos.X);
-  ok(moved === undone - 150, `drag moves the part (${undone} -> ${moved}) and undo puts it back`);
+  ok(moved === undone - 1500, `drag moves the part (${undone} -> ${moved}) and undo puts it back`);
 
   // Arcs: select the dorsal turret, heatmap on.
   await page.click('.tabs button:has-text("Arcs")');
@@ -110,7 +110,7 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
     ok(await page.evaluate(() => window.HB.P.hulls[0].parts.find((x) => x.name === "Antenna").size.Z === 200), "and undo takes it back");
 
     // A whole hull from a model: this tool's own export of a stretched hull, as Blender would hand it back.
-    const H = G.newProject(), hh = H.hulls[0]; hh.style.length = 1.4; hh.style.hook = 0.3;
+    const H = G.fullScaleProject(), hh = H.hulls[0]; hh.style.length = 1.4; hh.style.hook = 0.3;
     const hullPath = path.join(mdir, "Cruiser.glb");
     fs.writeFileSync(hullPath, G.toGLB(hh, G.build(hh, H.settings), H.settings));
     const nh = await page.evaluate(() => window.HB.P.hulls.length);
@@ -175,9 +175,9 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
     await page.evaluate(() => {
       const G = window.Geom, h = window.HB.P.hulls[0];
       window.HB.api.edit(() => {
-        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyA", pos: { X: -100, Y: 0, Z: 150 }, size: { X: 160, Y: 80, Z: 60 } }));
-        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyB", pos: { X: -40, Y: 0, Z: 190 }, size: { X: 80, Y: 50, Z: 50 } }));
-        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyFloat", pos: { X: -450, Y: 0, Z: 380 }, size: { X: 40, Y: 40, Z: 20 } }));
+        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyA", pos: { X: -1000, Y: 0, Z: 1500 }, size: { X: 1600, Y: 800, Z: 600 } }));
+        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyB", pos: { X: -400, Y: 0, Z: 1900 }, size: { X: 800, Y: 500, Z: 500 } }));
+        h.parts.push(Object.assign(G.newPart("box"), { name: "TidyFloat", pos: { X: -4500, Y: 0, Z: 3800 }, size: { X: 400, Y: 400, Z: 200 } }));
       });
     });
     await page.click('.tabs button:has-text("Parts")');
@@ -185,10 +185,33 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
     await page.click("#tRun");
     await page.waitForTimeout(500);
     const t = await page.evaluate(() => { const h = window.HB.P.hulls[0]; return { names: h.parts.map((p) => p.name), meshes: h.parts.filter((p) => p.kind === "mesh").length, fz: (h.parts.find((p) => p.name === "TidyFloat") || {}).pos, toast: document.querySelector("#toast").textContent }; });
-    ok(!t.names.includes("TidyA") && t.meshes >= 1 && t.fz && t.fz.Z < 300, `Tidy merges the clipping pair and drops the floating box onto the hull (${t.toast})`);
+    ok(!t.names.includes("TidyA") && t.meshes >= 1 && t.fz && t.fz.Z < 3000, `Tidy merges the clipping pair and drops the floating box onto the hull (${t.toast})`);
     await shot("17-tidy");
     await page.keyboard.press("Control+z");
     ok(await page.evaluate(() => window.HB.P.hulls[0].parts.some((p) => p.name === "TidyA")), "undo brings the parts back");
+  }
+
+  // Size: the dimensions beside the ship, a reference ship, and Scale… to a set length (then undone).
+  {
+    const dims = () => page.evaluate(() => [...document.querySelectorAll(".vlabel.dim")].map((x) => x.textContent));
+    const size = () => page.evaluate(() => { const b = window.HB.builds.get(window.HB.P.hulls[0].id).bounds; return [0, 1, 2].map((a) => b.max[a] - b.min[a]); });
+    const s0 = await size();
+    ok((await dims()).length === 3 && (await dims())[0] === `Length ${(s0[0] / 100).toFixed(1)} m`, `length, beam and height are shown beside the ship (${(await dims()).join(", ")})`);
+    await page.selectOption("#cmpSel", "Aegis Hammerhead");
+    ok((await dims()).some((t) => t === "Aegis Hammerhead 116.3 × 67.9 × 16.7 m"), "a Star Citizen ship's box beside it");
+    await shot("18-compare");
+    await page.selectOption("#cmpSel", "");
+    await page.click("#scaleBtn");
+    await page.fill("#sc0", String(s0[0] / 100 * 2));
+    ok(Math.abs(+(await page.inputValue("#sc1")) - s0[1] / 50) < 0.01 && Math.abs(+(await page.inputValue("#scF")) - 2) < 1e-4, "typing a length sets the beam and the factor");
+    await page.selectOption("#scAll", "1");
+    await shot("19-scale");
+    await page.click("#scGo");
+    const s1 = await size();
+    ok(s1.every((v, i) => Math.abs(v - 2 * s0[i]) < 2), `scaled x2 the same in every direction (${s1.map((v) => (v / 100).toFixed(1)).join(" x ")} m)`);
+    await shot("20-scaled");
+    await page.keyboard.press("Control+z");
+    ok((await size()).every((v, i) => Math.abs(v - s0[i]) < 0.01), "undo puts the size back");
   }
 
   // Export: the dialog's File section, into a temp folder, with the sockets JSON.

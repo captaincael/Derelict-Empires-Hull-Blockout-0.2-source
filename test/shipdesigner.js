@@ -45,6 +45,14 @@ ok(ship.data.Sockets.some((s) => s.Name === "MyLight") && ship.data.Sockets.leng
 ok(!ship.data.Sockets.some((s) => s.Name === "BroadsidePort_Ballistic02"), "a socket the hull no longer has is gone");
 ok(ship.data.WeaponHardpoints.find((m) => m.SocketName === hp0.SocketName).DefaultWeaponClass === "data/Ships/Weapons/Test.hbdata" && r2.keptWeapons === 1, "a chosen weapon survives the update");
 ok(ship.data.MovementCollisionExtent.X === 1, "collision box left as the user set it");
+// The hull is scaled up and exported again: what was set by hand grows with it, once.
+const eng0 = ship.data.EngineMeshScale.X;
+G.scaleHull(h, 10); G.scaleSettings(S, 10); b = G.build(h, S);
+const up = () => sd.exportToDeships(Object.assign(opts(), { unit: G.unitOf(h) }), M);
+const r4 = up(); D = M.load(fs.readFileSync(ds, "utf8")); ship = D.ships[0];
+ok(r4.scaled === 10 && ship.data.MovementCollisionExtent.X === 10 && ship.data.Sockets.find((s) => s.Name === "MyLight").Location.Z === 30 && ship.data.EngineMeshScale.X === eng0 * 10, "a scaled hull scales the collision box, hand-made sockets and engine mesh");
+const r5 = up(); ship = M.load(fs.readFileSync(ds, "utf8")).ships[0];
+ok(!r5.scaled && ship.data.MovementCollisionExtent.X === 10, "exporting again doesn't scale twice");
 // Another hull goes in beside it.
 const h2 = G.duplicateHull(P, h); P.hulls.push(h2);
 const r3 = sd.exportToDeships(Object.assign(opts(), { ship: "Destroyer", hullId: h2.id, hullName: h2.name }), M);
