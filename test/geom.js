@@ -673,5 +673,37 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   ok(Object.values(G.CLASS_GEN).every((x) => x.len[0] >= 10000), "every generated class starts at 100 m or more");
 }
 
+// --- several at once, and prefabs
+{
+  const { h, S } = fresh(), box = (name, X, Y, Z, o) => Object.assign(G.newPart("box", { X, Y, Z }), { name, size: { X: 40, Y: 20, Z: 20 } }, o);
+  const a = box("A", 0, 0, 200), b = box("B", 100, 0, 200, { array: { kind: "spine", count: 3, from: 100, to: -100, surface: "top" } }), c = box("C", -100, 0, 200, { array: { kind: "line", count: 2, step: { X: 0, Y: 50, Z: 0 } } }), pod = G.newBody("pod", { X: 0, Y: 260, Z: 0 });
+  h.parts = [a, b, c]; h.bodies = [pod]; h.engines[0].body = pod.id; a.group = pod.group = "G";
+  ok(G.withMates(h, [a.id]).length === 2, "a group holds parts and bodies");
+  const d = G.duplicateItems(h, [a.id, pod.id, b.id], [-50, 0, 0]), da = d.find((x) => x.name === "A 2"), dp = d.find((x) => x.stations), db = d.find((x) => x.name === "B 2");
+  ok(d.length === 3 && da.group === "G 2" && dp.group === "G 2" && dp.stations[0].id !== pod.stations[0].id && new Set(h.parts.map((x) => x.id)).size === 5, "duplicated: new ids and names, a whole group a group of its own");
+  ok(db.pos.X === 50 && db.array.from === 50 && db.array.to === -150 && b.array.from === 100, "an array along the hull goes with its part");
+  ok(G.duplicateItems(h, [a.id], [0, 0, 0])[0].group === "G", "one part of a group stays in it");
+  G.removeItems(h, [pod.id, b.id]); ok(!h.parts.includes(b) && !h.bodies.includes(pod) && h.engines[0].body === null, "deleted, and its engine is back on the hull");
+}
+{
+  // one side: the parts keep their places to each other, and it's mirrored off the centreline as pieces are
+  const { h } = fresh(), P = (X, Y, Z, o) => Object.assign(G.newPart("box", { X, Y, Z }), { size: { X: 40, Y: 20, Z: 20 } }, o), a = P(0, 300, 110), b = P(100, 340, 130, { array: { kind: "spine", count: 2, from: 100, to: 0, surface: "top" } }), bd = G.newBody("pod", { X: 50, Y: 320, Z: 200 }); a.mirror = b.mirror = bd.mirror = true; h.parts = [a, b]; h.bodies = [bd];
+  const pc = G.bundlePiece(h, "Kit", [a.id, b.id, bd.id]); ok(pc.parts.length === 2 && pc.bodies.length === 1 && !pc.symmetric && !pc.parts[0].mirror, "parts and a body bundled");
+  const o = fresh().h, r = G.placePiece(o, pc, [500, 80, 60], [0, 0, 1]), [x, y] = r.parts;
+  ok(near(y.pos.X - x.pos.X, 100) && near(y.pos.Y - x.pos.Y, 40) && near(y.pos.Z - x.pos.Z, 20) && near(r.bodies[0].pos.X - x.pos.X, 50) && r.bodies[0].group === x.group && x.mirror && r.bodies[0].mirror, "placed as it was made, one group, mirrored");
+  ok(near(y.array.from, y.pos.X) && near(y.array.from - y.array.to, 100) && y.array.rel === undefined && b.array.rel === undefined, "its array goes along");
+  ok(G.placePiece(o, G.scalePiece(pc, 2), [500, 80, 60], [0, 0, 1]).parts[1].array.from - 500 === 2 * (y.array.from - 500), "and to scale");
+}
+{
+  // a set about the centreline: what's mirrored stays mirrored, the rest stays single, and it's put on the centreline
+  const { h, S } = fresh(), mid = Object.assign(G.newPart("block", { X: 0, Y: 0, Z: 200 }), { size: { X: 100, Y: 60, Z: 60 } }), pod = G.newBody("pod", { X: 0, Y: 260, Z: 200 }); h.parts = [mid]; h.bodies = [pod];
+  const pc = JSON.parse(JSON.stringify(G.bundlePiece(h, "Bridge", [mid.id, pod.id]))), o = fresh().h, top = G.build(o, S), z0 = Math.max(...top.tris.flatMap((t) => [t.a, t.b, t.c]).filter((q) => Math.abs(q[0]) < 400).map((q) => q[2]));
+  ok(pc.symmetric && pc.bodies[0].mirror && !pc.parts[0].mirror && pc.bodies[0].pos.Y === 260, "a bridge and a pair of pods is a set");
+  const at = G.onCentreline(top.tris, [0, 40, 0], [0, 0.5, 0.86]); ok(at.p[1] === 0 && at.p[2] > 0 && at.p[2] <= z0 + 1 && near(at.n[2], 1), `a click off to the side finds the top of the hull at the centreline (${at.p[2].toFixed(1)})`);
+  const under = G.onCentreline(top.tris, [0, 40, -at.p[2]], [0, -0.3, -0.95]); ok(under.p[2] < 0 && near(under.n[2], -1), "and from below, its underside");
+  const r = G.placePiece(o, pc, [0, 40, 0], [0, 0.5, 0.86], { tris: top.tris }); ok(r.parts[0].pos.Y === 0 && !r.parts[0].mirror && r.bodies[0].mirror && near(r.bodies[0].pos.Y, 260) && near(r.parts[0].pos.Z, at.p[2] + 30, 0.1), "placed on the centreline, sitting on the hull");
+  ok(!G.placePiece(o, pc, [0, 40, 0], [0, 0, 1], { mirror: false }).bodies[0].mirror, "Alt still places one side only"); const b = G.build(o, S); ok(b.faces.some((f) => f.body === r.bodies[0].id && f.mirrored) && !b.error, "and it builds");
+}
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

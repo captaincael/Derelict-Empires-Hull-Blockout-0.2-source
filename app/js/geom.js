@@ -2113,9 +2113,73 @@
     if (items.meshes && items.meshes.length) P.meshes = clone(items.meshes);
     return P;
   }
+  // ---- several parts and bodies at once (by id). What shares a group moves together.
+  const itemsOf = (hull) => hull.parts.concat(hull.bodies);
+  function withMates(hull, ids) {
+    const all = itemsOf(hull), q = new Set(ids), g = new Set(all.filter((x) => q.has(x.id) && x.group).map((x) => x.group));
+    return all.filter((x) => q.has(x.id) || g.has(x.group));
+  }
+  // Put x where x0 is, moved by d (game cm): its array along the hull too.
+  function moveItem(x, x0, d) {
+    const mv = (v) => ({ X: num(v.X) + d[0], Y: num(v.Y) + d[1], Z: num(v.Z) + d[2] });
+    x.pos = mv(x0.pos); if (x0.from) x.from = mv(x0.from); if (x0.to) x.to = mv(x0.to);
+    if (x0.array && x0.array.kind === "spine") { x.array = Object.assign({}, x0.array); for (const k of ["from", "to"]) if (typeof x0.array[k] === "number") x.array[k] = x0.array[k] + d[0]; }
+  }
+  const freeName = (names, base) => { const t = new Set(names); let s = base; for (let i = 2; t.has(s); i++) s = base + " " + i; return s; };
+  // Copies moved by d. A group copied whole is a group of its own; one part of a group stays in it.
+  function duplicateItems(hull, ids, d) {
+    const q = new Set(ids), groups = {}, out = [];
+    for (const g of new Set(itemsOf(hull).map((x) => x.group).filter(Boolean))) {
+      const own = itemsOf(hull).filter((x) => x.group === g);
+      if (own.length > 1 && own.every((x) => q.has(x.id))) groups[g] = freeName(itemsOf(hull).map((x) => x.group).concat(Object.values(groups)), g);
+    }
+    for (const list of [hull.parts, hull.bodies]) for (const x of list.filter((y) => q.has(y.id))) {
+      const c = clone(x); c.id = newId(x.stations ? "bd" : "pt"); c.name = freeName(list.map((y) => y.name), x.name);
+      if (c.group && groups[c.group]) c.group = groups[c.group];
+      for (const s of c.stations || []) s.id = newId("st");
+      moveItem(c, x, d); list.push(c); out.push(c);
+    }
+    return out;
+  }
+  function removeItems(hull, ids) {
+    const q = new Set(ids);
+    hull.parts = hull.parts.filter((x) => !q.has(x.id)); hull.bodies = hull.bodies.filter((x) => !q.has(x.id));
+    for (const e of hull.engines || []) if (q.has(e.body)) e.body = null;
+  }
+  // Parts and bodies bundled as a piece, its origin their bottom centre. Some mirrored and some not is a set about the
+  // centreline (a bridge and a pair of pods): that one keeps its mirroring, and goes on the centreline (placePiece).
+  function bundlePiece(hull, name, ids) {
+    const q = new Set(ids), own = itemsOf(hull).filter((x) => q.has(x.id)), mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity];
+    if (!own.length) return null;
+    const both = own.some((x) => x.mirror) && own.some((x) => !x.mirror);
+    const see = (x, y, z, low) => { mn[0] = Math.min(mn[0], x); mx[0] = Math.max(mx[0], x); mn[1] = Math.min(mn[1], y); mx[1] = Math.max(mx[1], y); if (low) mn[2] = Math.min(mn[2], z); };
+    for (const x of own) {
+      const p = x.pos || {}, s = x.size || {}, low = !both || !x.mirror; // (a set sits on what's in its middle: the bridge, not the pods hanging lower)
+      if (x.stations) see(num(p.X), num(p.Y), num(p.Z) + Math.min(0, ...x.stations.map((t) => num(t.z) - num(t.h) / 2)), low);
+      else if (x.from && x.to) for (const e of [x.from, x.to]) see(num(e.X), num(e.Y), num(e.Z) - num(s.Z) / 2, low);
+      else see(num(p.X), num(p.Y), num(p.Z) - num(s.Z) / 2, low);
+    }
+    const of = (l) => l.filter((x) => q.has(x.id)).map((x) => x.id);
+    return pieceFrom(hull, name, of(hull.parts), of(hull.bodies), [(mn[0] + mx[0]) / 2, both ? 0 : (mn[1] + mx[1]) / 2, mn[2]], both);
+  }
+  // Where a set about the centreline goes for a click at p: the surface at Y 0 there, and which way it faces.
+  function onCentreline(tris, p, n) {
+    const l = Math.hypot(n[0], n[2]), d = l > 0.3 ? [n[0] / l, 0, n[2] / l] : [0, 0, 1];
+    let best = null;
+    // the triangles crossed by the line through (x, 0, z) along d: the hit nearest the click's own height wins
+    for (const t of tris) {
+      const e1 = sub(t.b, t.a), e2 = sub(t.c, t.a), h = cross(d, e2), a = dot(e1, h); if (Math.abs(a) < 1e-9) continue;
+      const s = sub([p[0], 0, p[2]], t.a), u = dot(s, h) / a, k = cross(s, e1), v = dot(d, k) / a, w = dot(e2, k) / a;
+      if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9 || dot(cross(e1, e2), d) <= 0) continue; // (only faces that face out this way)
+      if (best === null || (l > 0.3 ? Math.abs(w) < Math.abs(best) : w > best)) best = w;
+    }
+    return { p: best === null ? [p[0], 0, p[2]] : add([p[0], 0, p[2]], mul(d, best)), n: d };
+  }
   // A piece's parts and bodies placed at point p on a surface with normal n (game space): copies with new ids, their
   // positions and rotations turned so the piece's Z follows n (and its X the ship's X as near as it can).
   function placePiece(hull, piece, p, n, opts = {}) {
+    const set = piece.symmetric && opts.mirror === undefined; // about the centreline: each keeps its own mirroring
+    if (set) { const at = onCentreline(opts.tris || [], p, n); p = at.p; n = at.n; }
     const Z = norm(n);
     let X = sub([1, 0, 0], mul(Z, Z[0]));
     if (len(X) < 0.2) X = sub([0, 0, 1], mul(Z, Z[2]));
@@ -2132,7 +2196,12 @@
       if (c.from) c.from = V(at(c.from));
       if (c.to) c.to = V(at(c.to));
       c.rot = rotatorOf(matMul(A, Axes.rotatorToMatrix(c.rot || {})));
-      c.mirror = mirror; c.group = group;
+      c.mirror = set ? !!src.mirror : mirror; c.group = group;
+      if (c.array && c.array.rel) { // saved from the piece's origin (older pieces' arrays are as they were on their hull)
+        delete c.array.rel;
+        if (c.array.kind === "spine") { for (const k of ["from", "to"]) if (typeof c.array[k] === "number") c.array[k] = tidy(c.array[k] + p[0]); }
+        else if (c.array.step) c.array.step = V(matApply(A, [num(c.array.step.X), num(c.array.step.Y), num(c.array.step.Z)]));
+      }
       return c;
     });
     const bodies = (piece.bodies || []).map((src) => {
@@ -2140,7 +2209,7 @@
       for (const s of c.stations) s.id = newId("st");
       c.pos = V(at(c.pos || {}));
       c.rot = rotatorOf(matMul(A, Axes.rotatorToMatrix(c.rot || {})));
-      c.mirror = mirror;
+      c.mirror = set ? !!src.mirror : mirror; c.group = group;
       return c;
     });
     hull.parts.push(...parts); hull.bodies.push(...bodies);
@@ -2149,13 +2218,16 @@
     return { parts, bodies, group };
   }
   // Parts and bodies of the hull saved as a piece, moved so `origin` (game cm) is the piece's origin (no rotation).
-  function pieceFrom(hull, name, partIds, bodyIds, origin) {
+  // keepMirror: a set about the centreline.
+  function pieceFrom(hull, name, partIds, bodyIds, origin, keepMirror) {
     const o = origin || [0, 0, 0];
     const rel = (q) => ({ X: tidy(num(q.X) - o[0]), Y: tidy(num(q.Y) - o[1]), Z: tidy(num(q.Z) - o[2]) });
-    const parts = hull.parts.filter((x) => partIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); if (c.from) c.from = rel(c.from); if (c.to) c.to = rel(c.to); c.mirror = false; c.group = ""; return c; });
-    const bodies = hull.bodies.filter((x) => bodyIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); c.mirror = false; return c; });
+    const parts = hull.parts.filter((x) => partIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); if (c.from) c.from = rel(c.from); if (c.to) c.to = rel(c.to); c.mirror = !!keepMirror && !!c.mirror; c.group = ""; if (c.array) { c.array.rel = true; if (c.array.kind === "spine") for (const k of ["from", "to"]) if (typeof c.array[k] === "number") c.array[k] = tidy(c.array[k] - o[0]); } return c; });
+    const bodies = hull.bodies.filter((x) => bodyIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); c.mirror = !!keepMirror && !!c.mirror; c.group = ""; return c; });
     const meshes = [...new Set(parts.filter((p) => p.kind === "mesh").map((p) => p.mesh))].map((id) => meshOf(hull, id)).filter(Boolean);
-    return makePiece(name, { parts, bodies, meshes });
+    const pc = makePiece(name, { parts, bodies, meshes });
+    if (keepMirror) pc.symmetric = true;
+    return pc;
   }
   // The starter pieces (their own frames: origin on the hull, Z out of it).
   function starterPieces() {
@@ -2863,7 +2935,7 @@
     spinePitches, bakeStyle, variations, generateHull, ARCHETYPES, CLASS_GEN, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
     parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece,
     surfaceCtx, castAt, seatAt, conformFaces, shellFaces, BOXY, tidyParts, csgUnion, sandTris, unstylePoint,
-    readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, placePiece, pieceFrom, starterPieces, triBudget,
+    readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, itemsOf, withMates, moveItem, duplicateItems, removeItems, bundlePiece, onCentreline, placePiece, pieceFrom, starterPieces, triBudget,
     matMul, matT, matCols, rotatorOf, matApply,
     arcRays, arcCentre, selfSymmetric, candidates, flushFits, solve, heat, buildMesh, build, platformShell,
     gameHardpoints, sidecar, shipData, boundsOf, toGLB, readGLB, fromGLB, validate, safeName,

@@ -241,7 +241,8 @@ const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok", m); };
   const D = JSON.parse(fs.readFileSync(dsPath, "utf8"));
   ok(D.format === "deships" && D.ships.length === 1 && D.ships[0].data.Sockets.length === sock.Sockets.length, "the .deships has the ship with every socket");
   console.log("exported to", dir);
-  await app.close();
+  await Promise.race([app.evaluate(({ app: x }) => x.exit(0)).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]); // (close would wait on the unsaved-changes question)
   if (errors.length) { console.log(errors.join("\n")); process.exit(1); }
   console.log("screenshots in", out);
+  process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

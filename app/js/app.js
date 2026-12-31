@@ -95,7 +95,66 @@
     const h = hull();
     return { target: S.target, refTris: refTrisOf(h), stationsOn: S.tab === "hull" || S.sel.kind === "station" || S.sel.kind === "stpt" };
   }
-  function drawView() { if (S.viewer) { S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), S.sel, S.heat ? S.heatPts : null); } }
+  function drawView() { if (S.viewer) { S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), selShown(), S.heat ? S.heatPts : null); } }
+
+  // ------------------------------------------------------------------ selecting several parts and bodies
+  // S.sel is the one clicked last ({ kind, id }, which carries the gizmo); its `more` are the rest.
+  const ITEM = new Set(["part", "body"]);
+  function picked() {
+    if (!ITEM.has(S.sel.kind)) return [];
+    const h = hull(), kinds = new Map(h.parts.map((x) => [x.id, "part"]).concat(h.bodies.map((x) => [x.id, "body"])));
+    return [S.sel, ...(S.sel.more || [])].filter((x) => kinds.get(x.id) === x.kind).map((x) => ({ kind: x.kind, id: x.id }));
+  }
+  const pickedIds = () => picked().map((x) => x.id);
+  const selShown = () => (ITEM.has(S.sel.kind) ? Object.assign({ ids: pickedIds() }, picked()[0]) : S.sel);
+  const pickItems = (list) => { S.sel = list.length ? Object.assign({}, list[0], { more: list.slice(1) }) : {}; };
+  const asSel = (xs) => xs.map((x) => ({ kind: x.stations ? "body" : "part", id: x.id }));
+  const reselect = () => { renderEditor(); drawView(); };
+  function toggleItem(o) {
+    const l = picked(), on = l.some((x) => x.id === o.id);
+    pickItems(on ? l.filter((x) => x.id !== o.id) : [o, ...l]); S.anchor = o.id; reselect();
+  }
+  // A row clicked: Ctrl adds or takes away, Shift takes the run from the last one clicked.
+  function clickRow(e, kind, id, list) {
+    const add = e.ctrlKey || e.metaKey;
+    if (e.shiftKey) {
+      const j = list.findIndex((x) => x.id === id), a = list.findIndex((x) => x.id === S.anchor), i = a < 0 ? j : a;
+      const run = list.slice(Math.min(i, j), Math.max(i, j) + 1).filter((x) => x.id !== id).map((x) => ({ kind, id: x.id })), has = new Set(run.map((x) => x.id).concat(id));
+      if (a < 0) S.anchor = id;
+      pickItems([{ kind, id }, ...run, ...(add ? picked().filter((x) => !has.has(x.id)) : [])]); return reselect();
+    }
+    if (add) return toggleItem({ kind, id });
+    S.anchor = id; S.sel = { kind, id }; reselect();
+  }
+  function selectAll() { // of the tab's kind, else both; not what's on a hidden or locked layer
+    const h = hull(), o = S.viewer ? S.viewer.opts : { hidden: {}, locked: {} }, all = S.tab === "parts" ? h.parts : S.tab === "bodies" ? h.bodies : G.itemsOf(h);
+    if (S.tab !== "bodies") S.tab = "parts";
+    pickItems(asSel(all.filter((x) => !o.hidden[x.layer] && !o.locked[x.layer]))); reselect();
+  }
+  function removePicked() { const ids = pickedIds(); if (ids.length) edit(() => { G.removeItems(hull(), ids); S.sel = {}; }); }
+  function duplicatePicked() { const h = hull(), ids = pickedIds(); if (ids.length) edit(() => pickItems(asSel(G.duplicateItems(h, ids, [-Math.round(100 * G.templateScale(h)), 0, 0])))); }
+  function setGroup(name) { const h = hull(), q = new Set(pickedIds()); edit(() => { for (const x of G.itemsOf(h)) if (q.has(x.id)) x.group = name; }); }
+  const newGroupName = (base) => uniq(G.itemsOf(hull()).map((x) => x.group).filter(Boolean), base);
+  // The selection's own box, above the lists, once there's more than one thing in it.
+  function selBox() {
+    const l = picked(); if (l.length < 2) return "";
+    const h = hull(), n = (k) => l.filter((x) => x.kind === k).length, q = new Set(pickedIds()), grouped = G.itemsOf(h).some((x) => q.has(x.id) && x.group);
+    const say = [n("part") && `${n("part")} part${n("part") > 1 ? "s" : ""}`, n("body") && `${n("body")} bod${n("body") > 1 ? "ies" : "y"}`].filter(Boolean).join(", ");
+    return `<div class="derived" id="selBox"><h4>Selected: ${say}</h4><div class="row"><button class="primary" id="sBundle" title="Ctrl+G">Make prefab…</button><button id="sDup" title="Ctrl+D">Duplicate</button><button id="sGroup" title="So they move together from now on">Group</button>${grouped ? `<button id="sUngroup">Ungroup</button>` : ""}<button id="sDel" class="danger" title="Del">Delete</button></div><div class="note">Drag the arrows to move them together. Esc lets go.</div></div>`;
+  }
+  // Your prefabs, to place from the Parts and Bodies tabs (they're the library's own pieces).
+  const prefabRow = () => `<div class="prefabs"><h4><span>Prefabs</span><button class="mini" id="pfNew" title="Bundle the selection (Ctrl+G)" ${picked().length ? "" : "disabled"}>From selection…</button></h4>${S.library.length ? `<div class="addrow">${S.library.map((p) => `<button data-place="${p.id}" class="${S.placeMode === p.id ? "on" : ""}" title="Then click the hull where it goes">+ ${esc(p.name)}</button>`).join("")}</div>` : `<div class="hint">Ctrl+click parts and bodies, in the view or the lists, then Ctrl+G bundles them to place on any hull.</div>`}</div>`;
+  function bindSel(root) {
+    const on = (id, fn) => { const el = $(id, root); if (el) el.onclick = fn; };
+    on("#sBundle", bundle); on("#pfNew", bundle); on("#sDup", duplicatePicked); on("#sDel", removePicked);
+    on("#sGroup", () => setGroup(newGroupName("Group"))); on("#sUngroup", () => setGroup("")); on("#selGroup", () => { pickItems(asSel(G.withMates(hull(), pickedIds()))); reselect(); });
+    root.querySelectorAll("[data-place]").forEach((b) => b.onclick = () => setPlaceMode(S.placeMode === b.dataset.place ? null : b.dataset.place));
+  }
+  function bundle() {
+    const h = hull(), own = G.withMates(h, pickedIds());
+    if (!own.length) return toast("Select what to bundle first: Ctrl+click adds parts and bodies to the selection.", true);
+    savePieceDialog(h, own);
+  }
 
   // ------------------------------------------------------------------ the reference underlay
   // Each hull may carry a reference OBJ (ref.path); it's read once per session and kept parsed.
@@ -538,11 +597,11 @@
 
   // --- Bodies: pods, booms, prongs, nacelles (their own lofts)
   function tabBodies(h, root) {
-    const bd = S.sel.kind === "body" && h.bodies.find((x) => x.id === S.sel.id);
-    root.insertAdjacentHTML("beforeend", `${group("Bodies")}
+    const sels = new Set(pickedIds()), mates = new Set(G.withMates(h, [...sels]).map((x) => x.id)), bd = sels.size === 1 && S.sel.kind === "body" && h.bodies.find((x) => sels.has(x.id));
+    root.insertAdjacentHTML("beforeend", `${selBox()}${group("Bodies")}
       <div class="hint">Lofted bodies beside the main hull, each with its own stations: split prows, twin booms, side pods, nacelles. Place, rotate and mirror them like parts; edit their stations in the Hull tab.</div>
-      <div class="addrow">${[["pod", "Pod"], ["boom", "Boom"], ["prong", "Prong"], ["nacelle", "Nacelle"]].map(([k, l]) => `<button data-addb="${k}">+ ${l}</button>`).join("")}</div>
-      <table class="tbl"><tr><th>Name</th><th>Stations</th><th>Position (m)</th><th class="c">Mirror</th></tr>${h.bodies.map((x) => `<tr data-body="${x.id}" class="${bd === x ? "on" : ""}"><td>${esc(x.name)}</td><td>${x.stations.length}</td><td class="muted">${vec3m(x.pos)}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bodies.</td></tr>`}</table>`);
+      <div class="addrow">${[["pod", "Pod"], ["boom", "Boom"], ["prong", "Prong"], ["nacelle", "Nacelle"]].map(([k, l]) => `<button data-addb="${k}">+ ${l}</button>`).join("")}</div>${prefabRow()}
+      <table class="tbl"><tr><th>Name</th><th>Stations</th><th>Position (m)</th><th class="c">Mirror</th></tr>${h.bodies.map((x) => `<tr data-body="${x.id}" class="${sels.has(x.id) ? "on" : mates.has(x.id) ? "mate" : ""}"><td>${esc(x.name)}</td><td>${x.stations.length}</td><td class="muted">${vec3m(x.pos)}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bodies.</td></tr>`}</table>`);
     root.querySelectorAll("[data-addb]").forEach((b) => b.onclick = () => edit(() => {
       const kind = b.dataset.addb;
       const k = G.templateScale(h), front = Math.max(...h.stations.map((s) => s.x)) / k;
@@ -550,12 +609,14 @@
       const nb = G.scaleBody(G.newBody(kind, at), k); nb.name = uniq(h.bodies.map((x) => x.name), nb.name);
       h.bodies.push(nb); S.sel = { kind: "body", id: nb.id };
     }));
-    root.querySelectorAll("[data-body]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "body", id: tr.dataset.body }; renderEditor(); drawView(); });
+    root.querySelectorAll("[data-body]").forEach((tr) => tr.onclick = (e) => clickRow(e, "body", tr.dataset.body, h.bodies));
+    bindSel(root);
     if (!bd) return;
     mount(root, [
-      group(bd.name, `<span><button class="mini" id="bStations">Edit stations</button> <button class="mini" id="bDup">Duplicate</button> <button class="mini danger" id="bDel">Delete</button></span>`),
+      group(bd.name, `<span><button class="mini" id="bStations">Edit stations</button> <button class="mini" id="bDup" title="Ctrl+D">Duplicate</button> <button class="mini" id="bLib" title="Save this body (and its group) in the library">→ Library</button> <button class="mini danger" id="bDel">Delete</button></span>`),
       field("Name", bd, "name", "text", { rerender: true }),
       field("Layer", bd, "layer", "select", { options: G.LAYERS, rerender: true }),
+      field("Group", bd, "group", "text", { rerender: true, hint: "Parts and bodies with the same group move together in the view" }),
       vecField("Position (m)", bd, "pos", { m: true, hint: "Where the body's origin (station X 0) sits, metres. Drag the gizmo in the view too." }),
       vecField("Rotation", bd, "rot", { keys: ["Pitch", "Yaw", "Roll"], step: 5, hint: "Degrees, about the body's origin" }),
       field("Mirror", bd, "mirror", "check", { hint: "Also build it on the other side (it must be off the centreline)" }),
@@ -563,18 +624,19 @@
     ]);
     $("#bStations", root).onclick = () => { S.target = bd.id; S.tab = "hull"; S.sel = {}; renderEditor(); drawView(); };
     $("#bDup", root).onclick = () => edit(() => { const c = G.clone(bd); c.id = G.newId("bd"); c.name = uniq(h.bodies.map((x) => x.name), bd.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - Math.round(150 * G.templateScale(h)) }); for (const s of c.stations) s.id = G.newId("st"); h.bodies.push(c); S.sel = { kind: "body", id: c.id }; });
-    $("#bDel", root).onclick = () => edit(() => { h.bodies = h.bodies.filter((x) => x !== bd); for (const e of h.engines) if (e.body === bd.id) e.body = null; S.sel = {}; });
+    $("#bDel", root).onclick = removePicked;
+    $("#bLib", root).onclick = bundle;
   }
   const uniq = (names, base) => { const t = new Set(names); let n = base, i = 2; while (t.has(n)) n = base + " " + i++; return n; };
 
   // --- Parts: blocks, fins, sponsons, wedges, cylinders, curved fins, struts, rings, plates; arrays, layers, groups
   const PART_ADD = [["block", "Superstructure"], ["box", "Box"], ["wedge", "Wedge"], ["plate", "Plate"], ["fin", "Fin"], ["curvedFin", "Curved fin"], ["sponson", "Sponson"], ["cylinder", "Cylinder"], ["strut", "Strut"], ["ring", "Ring / arch"]];
   function tabParts(h, root) {
-    const p = S.sel.kind === "part" && h.parts.find((x) => x.id === S.sel.id);
-    root.insertAdjacentHTML("beforeend", `${group("Parts")}
+    const sels = new Set(pickedIds()), mates = new Set(G.withMates(h, [...sels]).map((x) => x.id)), p = sels.size === 1 && S.sel.kind === "part" && h.parts.find((x) => sels.has(x.id));
+    root.insertAdjacentHTML("beforeend", `${selBox()}${group("Parts")}
       <div class="hint">Pieces on the hull, each a separate closed shell (no booleans); hardpoints can go on them. Parts in a group move together. Arrays repeat a part along a line, round the hull, or along its top or side.</div>
-      <div class="addrow">${PART_ADD.map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join("")}<button id="addModel" title="Import a GLB or glTF (from Blender) as parts">+ Model…</button><button id="tidyParts" title="Sphere cast every part: merge parts that cut into each other, move floating ones onto the hull">Tidy…</button></div>
-      <table class="tbl"><tr><th>Name</th><th>Kind</th><th>Layer</th><th>Group</th><th class="c">×</th><th class="c">Mir</th></tr>${h.parts.map((x) => `<tr data-part="${x.id}" class="${p === x ? "on" : ""}"><td>${esc(x.name)}</td><td>${x.kind}</td><td class="muted">${esc(x.layer || "")}</td><td class="muted">${esc(x.group || "")}</td><td class="c">${x.array && x.array.count > 1 ? x.array.count : ""}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No parts.</td></tr>`}</table>`);
+      <div class="addrow">${PART_ADD.map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join("")}<button id="addModel" title="Import a GLB or glTF (from Blender) as parts">+ Model…</button><button id="tidyParts" title="Sphere cast every part: merge parts that cut into each other, move floating ones onto the hull">Tidy…</button></div>${prefabRow()}
+      <table class="tbl"><tr><th>Name</th><th>Kind</th><th>Layer</th><th>Group</th><th class="c">×</th><th class="c">Mir</th></tr>${h.parts.map((x) => `<tr data-part="${x.id}" class="${sels.has(x.id) ? "on" : mates.has(x.id) ? "mate" : ""}"><td>${esc(x.name)}</td><td>${x.kind}</td><td class="muted">${esc(x.layer || "")}</td><td class="muted">${esc(x.group || "")}</td><td class="c">${x.array && x.array.count > 1 ? x.array.count : ""}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No parts.</td></tr>`}</table>`);
     root.querySelectorAll("[data-add]").forEach((bt) => bt.onclick = () => edit(() => {
       // the templates' numbers, brought to this hull's size (top: the hull's highest point, in those numbers)
       const k = G.templateScale(h), bb = build(), top = bb && bb.faces.length ? Math.max(...bb.faces.filter((f) => f.src === "hull").flatMap((f) => f.pts.map((q) => q[2]))) / k : 100;
@@ -584,18 +646,19 @@
       np.name = uniq(h.parts.map((x) => x.name), np.name);
       h.parts.push(np); S.sel = { kind: "part", id: np.id };
     }));
-    root.querySelectorAll("[data-part]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "part", id: tr.dataset.part }; renderEditor(); drawView(); });
+    root.querySelectorAll("[data-part]").forEach((tr) => tr.onclick = (e) => clickRow(e, "part", tr.dataset.part, h.parts));
+    bindSel(root);
     $("#addModel", root).onclick = () => importDialog("parts");
     $("#tidyParts", root).onclick = () => tidyDialog(h);
     if (!p) return;
     const k = p.kind, boxy = ["box", "block", "fin", "sponson", "wedge", "plate"].includes(k);
-    const groups = [...new Set(h.parts.map((x) => x.group).filter(Boolean))];
+    const groups = [...new Set(G.itemsOf(h).map((x) => x.group).filter(Boolean))];
     mount(root, [
-      group(p.name, `<span><button class="mini" id="dupPart">Duplicate</button> <button class="mini" id="libPart" title="Save this part (and its group) in the library">→ Library</button> <button class="mini danger" id="delPart">Delete</button></span>`),
+      group(p.name, `<span><button class="mini" id="dupPart" title="Ctrl+D">Duplicate</button> <button class="mini" id="libPart" title="Save this part (and its group) in the library">→ Library</button> <button class="mini danger" id="delPart">Delete</button></span>`),
       field("Name", p, "name", "text", { rerender: true }),
       k === "mesh" ? `<div class="f"><label>Kind</label><span class="muted">model (imported)</span></div>` : field("Kind", p, "kind", "select", { options: G.PART_KINDS, rerender: true, after: (v) => { const d = G.scalePart(G.newPart(v), G.templateScale(h)); for (const key of ["radius2", "segments", "bend", "arc", "from", "to"]) if (d[key] !== undefined && p[key] === undefined) p[key] = G.clone(d[key]); } }),
       field("Layer", p, "layer", "select", { options: G.LAYERS, rerender: true, hint: "Hide or lock a whole layer in the view (it still counts for hardpoints and export)" }),
-      `<div class="f" title="Parts with the same group move together in the view"><label>Group</label><input type="text" id="pGroup" list="pGroups" value="${esc(p.group || "")}"><datalist id="pGroups">${groups.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></div>`,
+      `<div class="f" title="Parts with the same group move together in the view"><label>Group</label><input type="text" id="pGroup" list="pGroups" value="${esc(p.group || "")}"><datalist id="pGroups">${groups.map((g) => `<option value="${esc(g)}">`).join("")}</datalist>${mates.size > 1 ? `<button class="mini" id="selGroup" title="Select everything in this group">All</button>` : ""}</div>`,
       k === "strut" ? vecField("From (m)", p, "from", { m: true }) : vecField("Position (centre, m)", p, "pos", { m: true, hint: "Metres, game axes: X forward, Y right, Z up. Drag the gizmo in the view too." }),
       k === "strut" ? vecField("To (m)", p, "to", { m: true }) : "",
       k === "strut" ? vecField("Thickness (m)", p, "size", { m: true, keys: ["Y", "Z"], step: 0.2, hint: "Width and depth of the strut" }) : vecField(k === "ring" ? "Tube length, diameter, depth (m)" : k === "cylinder" ? "Length, diameter Y, Z (m)" : "Size (m)", p, "size", { m: true, hint: k === "mesh" ? "The model's box: length (X), width (Y), height (Z), before rotation. Each axis stretches it" : "Length (X), width (Y), height (Z), before taper and rotation" }),
@@ -619,9 +682,9 @@
       const rs = $("#pmReset", root); if (rs) rs.onclick = () => m && edit(() => { p.size = G.clone(m.size); }, { keepEditor: true });
     }
     $("#pGroup", root).onchange = (e) => edit(() => { p.group = e.target.value.trim(); }, { keepEditor: true });
-    root.querySelector("#delPart").onclick = () => edit(() => { h.parts = h.parts.filter((x) => x !== p); S.sel = {}; });
+    root.querySelector("#delPart").onclick = removePicked;
     root.querySelector("#dupPart").onclick = () => edit(() => { const c = G.clone(p); c.id = G.newId("pt"); c.name = uniq(h.parts.map((x) => x.name), p.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - Math.round(100 * G.templateScale(h)) }); h.parts.push(c); S.sel = { kind: "part", id: c.id }; });
-    root.querySelector("#libPart").onclick = () => savePieceDialog(h, p);
+    root.querySelector("#libPart").onclick = bundle;
     bindArray(root, h, p);
   }
   function arrayFields(h, p) {
@@ -669,29 +732,38 @@
     const pieces = allPieces();
     const sel = S.sel.kind === "piece" && pieces.find((p) => p.id === S.sel.id);
     root.insertAdjacentHTML("beforeend", `${group("Library")}
-      <div class="hint">Pieces you can drop onto any hull: pick one, then click the hull where it goes. It snaps to the surface and turns to face out of it; off the centreline it's mirrored (hold <kbd>Alt</kbd> while clicking to place one side only). Save your own from the Parts or Bodies tab (→ Library). Your pieces are kept for every project.</div>
-      <table class="tbl"><tr><th>Piece</th><th>Contents</th><th></th></tr>${pieces.map((p) => `<tr data-piece="${p.id}" class="${sel === p ? "on" : ""}"><td>${esc(p.name)}${p.starter ? ' <span class="pill">starter</span>' : ""}</td><td class="muted">${p.parts.length} part${p.parts.length === 1 ? "" : "s"}${p.bodies.length ? `, ${p.bodies.length} bod${p.bodies.length === 1 ? "y" : "ies"}` : ""}${(p.meshes || []).length ? `, ${p.meshes.length} model${p.meshes.length === 1 ? "" : "s"}` : ""}</td><td class="c">${p.starter ? "" : `<button class="mini danger" data-pdel="${p.id}">✕</button>`}</td></tr>`).join("")}</table>
+      <div class="hint">Pieces you can drop onto any hull: pick one, then click the hull where it goes. It snaps to the surface and turns to face out of it; off the centreline it's mirrored (hold <kbd>Alt</kbd> while clicking to place one side only). Make your own prefabs from the Parts or Bodies tab: select parts and bodies, then <kbd>Ctrl+G</kbd>. A prefab made of mirrored and unmirrored things together goes on the centreline. Your pieces are kept for every project.</div>
+      <table class="tbl"><tr><th>Piece</th><th>Contents</th><th></th></tr>${pieces.map((p) => `<tr data-piece="${p.id}" class="${sel === p ? "on" : ""}"><td>${esc(p.name)}${p.starter ? ' <span class="pill">starter</span>' : ""}</td><td class="muted">${p.parts.length} part${p.parts.length === 1 ? "" : "s"}${p.bodies.length ? `, ${p.bodies.length} bod${p.bodies.length === 1 ? "y" : "ies"}` : ""}${(p.meshes || []).length ? `, ${p.meshes.length} model${p.meshes.length === 1 ? "" : "s"}` : ""}</td><td class="c">${p.starter ? "" : `<button class="mini" data-pren="${p.id}" title="Rename">✎</button> <button class="mini danger" data-pdel="${p.id}" title="Delete the prefab. Copies already placed stay">✕</button>`}</td></tr>`).join("")}</table>
       <div class="row" style="margin-top:8px"><label title="Starter pieces already suit this hull's size; your own go on at the size they were saved. This makes either bigger or smaller">Size × <input type="number" id="pieceScale" value="${S.pieceScale}" min="0.05" step="0.25" style="width:70px"></label><button id="placeBtn" class="${S.placeMode ? "on" : ""}" ${sel ? "" : "disabled"}>${S.placeMode ? "Click the hull… (Esc)" : "Place on the hull"}</button></div>`);
     root.querySelectorAll("[data-piece]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("button")) return; S.sel = { kind: "piece", id: tr.dataset.piece }; renderEditor(); });
     root.querySelectorAll("[data-pdel]").forEach((b) => b.onclick = () => { S.library = S.library.filter((p) => p.id !== b.dataset.pdel); saveLibrary(); renderEditor(); });
+    root.querySelectorAll("[data-pren]").forEach((b) => b.onclick = () => {
+      const p = S.library.find((x) => x.id === b.dataset.pren);
+      nameDialog(`<h3>Rename ${esc(p.name)}</h3>`, p.name, "Rename", (v) => { p.name = v; saveLibrary(); renderEditor(); });
+    });
     $("#pieceScale", root).onchange = (e) => { S.pieceScale = +e.target.value > 0 ? +e.target.value : 1; e.target.value = S.pieceScale; };
     $("#placeBtn", root).onclick = () => setPlaceMode(S.placeMode ? null : sel.id);
   }
-  function setPlaceMode(id) { S.placeMode = id; S.viewer && S.viewer.setPlacing(!!id); vmsg(id ? "Click the hull where the piece goes (Alt: one side only). Esc to stop." : null); if (S.tab === "library") renderEditor(); }
-  function savePieceDialog(h, p) {
-    const mates = p.group ? h.parts.filter((x) => x.group === p.group) : [p];
-    modal(`<h3>Save to the library</h3><p class="muted">${mates.length} part${mates.length === 1 ? "" : "s"}${p.group ? ` (group ${esc(p.group)})` : ""}. The piece's origin is the bottom centre of ${mates.length === 1 ? "the part" : "the group"}; place it on any hull from the Library tab.</p>
-      <div class="f"><label>Name</label><input type="text" id="pcName" value="${esc(p.group || p.name)}"></div>
-      <div class="btns"><button data-close>Cancel</button><button class="primary" id="pcSave">Save</button></div>`);
-    $("#pcSave").onclick = () => {
-      const xs = mates.map((x) => x.pos.X), ys = mates.map((x) => x.pos.Y), zs = mates.map((x) => x.pos.Z - (x.size?.Z || 0) / 2);
-      const origin = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.min(...zs)];
-      const pc = G.pieceFrom(h, $("#pcName").value.trim() || p.name, mates.map((x) => x.id), [], origin);
-      S.library.push(pc); saveLibrary(); closeModal(); toast(`Saved ${pc.name} in the library.`);
-    };
+  function setPlaceMode(id) { S.placeMode = id; S.viewer && S.viewer.setPlacing(!!id); vmsg(id ? "Click the hull where the piece goes (Alt: one side only). Esc to stop." : null); if (["library", "parts", "bodies"].includes(S.tab)) renderEditor(); }
+  // Bundle parts and bodies into a prefab: a library piece. Several become a group here too, its first copy.
+  function savePieceDialog(h, own) {
+    const np = own.filter((x) => !x.stations).length, nb = own.length - np, one = own.length === 1, g = own[0].group;
+    const sameGroup = !one && g && own.every((x) => x.group === g), n = [np && `${np} part${np === 1 ? "" : "s"}`, nb && `${nb} bod${nb === 1 ? "y" : "ies"}`].filter(Boolean).join(", ");
+    nameDialog(`<h3>Make a prefab</h3><p class="muted">${n}${sameGroup ? ` (group ${esc(g)})` : ""}. Its origin is ${one ? "its" : "their"} bottom centre. It's kept in the Library for every project; place it on any hull from there or the Parts and Bodies tabs.</p>`, one ? own[0].name : g || "Prefab", "Make prefab", (v) => {
+      const ids = own.map((x) => x.id), pc = G.bundlePiece(h, uniq(S.library.map((x) => x.name), v), ids);
+      S.library.push(pc); saveLibrary();
+      if (!one && !sameGroup) { const name = newGroupName(pc.name); edit(() => { const q = new Set(ids); for (const x of G.itemsOf(h)) if (q.has(x.id)) x.group = name; }); } else renderEditor();
+      toast(`Made ${pc.name}. It's in the Library.`);
+    });
+  }
+  function nameDialog(html, was, okText, fn) {
+    modal(`${html}<div class="f"><label for="pcName">Name</label><input type="text" id="pcName" value="${esc(was)}"></div>
+      <div class="btns"><button data-close>Cancel</button><button class="primary" id="pcSave">${esc(okText)}</button></div>`);
+    const go = () => { const v = $("#pcName").value.trim(); if (!v) return; closeModal(); fn(v); };
+    $("#pcSave").onclick = go; $("#pcName").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; $("#pcName").select();
   }
   async function loadLibrary() { try { const r = await window.native.libLoad(); S.library = (r && Array.isArray(r.pieces)) ? r.pieces : []; } catch (e) { S.library = []; } }
-  function saveLibrary() { window.native.libSave({ format: "de-hull-blockout-library", version: 1, pieces: S.library }); }
+  async function saveLibrary() { const r = await window.native.libSave({ format: "de-hull-blockout-library", version: 1, pieces: S.library }); if (r && r.error) toast("Couldn't save the library: " + r.error, true); }
 
   // --- Reference: an OBJ underlay to trace over and fit stations to
   function tabReference(h, root) {
@@ -1040,7 +1112,11 @@
         const found = allPieces().find((p) => p.id === S.placeMode); if (!found) return setPlaceMode(null);
         const piece = G.scalePiece(found, S.pieceScale * (found.starter ? G.templateScale(h) : 1));
         const f = build().faces[o.face];
-        edit(() => { const r = G.placePiece(h, piece, o.point, f ? f.n : [0, 0, 1], o.alt ? { mirror: false } : {}); if (r.parts[0]) S.sel = { kind: "part", id: r.parts[0].id }; });
+        edit(() => { const r = G.placePiece(h, piece, o.point, f ? f.n : [0, 0, 1], o.alt ? { mirror: false } : { tris: build().tris }); pickItems(asSel(r.parts.concat(r.bodies))); });
+        if (["parts", "bodies"].includes(S.tab)) { // show it: the tab of what was placed
+          if (!picked().some((x) => x.kind === (S.tab === "bodies" ? "body" : "part"))) S.tab = S.sel.kind === "body" ? "bodies" : "parts";
+          renderEditor();
+        }
         toast(`Placed ${piece.name}. Click again for another, Esc to stop.`);
         return;
       }
@@ -1051,6 +1127,12 @@
         edit(() => { h.pins.push({ arcId: a.id, Location: { X: G.tidy(o.point[0]), Y: G.tidy(o.point[1]), Z: G.tidy(o.point[2]) } }); });
         return;
       }
+      if (o.more) { // adding: parts and bodies only; a miss leaves the selection be
+        const it = o.part ? { kind: "part", id: o.part } : o.body ? { kind: "body", id: o.body } : null; if (!it) return;
+        if (S.tab !== "parts" && S.tab !== "bodies") S.tab = it.kind === "body" ? "bodies" : "parts";
+        return toggleItem(it);
+      }
+      S.anchor = o.part || o.body || null;
       if (o.kind === "station") { S.sel = { kind: "station", id: o.id, owner: o.owner }; S.target = o.owner; S.tab = "hull"; }
       else if (o.kind === "stpt") { S.sel = { kind: "stpt", id: o.id, owner: o.owner, i: o.i, side: o.side }; S.target = o.owner; S.tab = "hull"; }
       else if (o.kind === "hardpoint") { S.sel = { kind: "hardpoint", id: o.id }; S.tab = S.tab === "arcs" ? "arcs" : "hardpoints"; if (S.tab === "arcs") { const hp = build().hardpoints.find((x) => x.name === o.id); if (hp) S.sel = { kind: "arc", id: hp.arcId }; } }
@@ -1062,6 +1144,7 @@
     onDragStart(t) {
       const h = hull();
       drag = { snap: snapshot(), t, pos: S.viewer.gizmo.object ? [S.viewer.gizmo.object.position.x, S.viewer.gizmo.object.position.z, S.viewer.gizmo.object.position.y] : null, h0: G.clone(h) };
+      if (ITEM.has(t.kind)) { const ids = pickedIds(); drag.ids = new Set(G.withMates(h, ids.includes(t.id) ? ids : [t.id]).map((x) => x.id)); }
     },
     onDrag(t, p) {
       if (!drag) return;
@@ -1094,20 +1177,9 @@
         const pc = G.profileCoords(ring.station, q, t.side, !!ring.asymmetric);
         const arr = t.side > 0 ? s.pts : (s.ptsPort || (s.ptsPort = G.clone(s.pts)));
         arr[t.i] = pc;
-      } else if (t.kind === "part") {
-        const q = h.parts.find((x) => x.id === t.id), q0 = h0.parts.find((x) => x.id === t.id); if (!q) return;
-        const ds = [Math.round(d[0] / (st.length || 1)), Math.round(d[1] / (st.beam || 1)), Math.round(d[2] / (st.height || 1))];
-        const mates = q.group ? h.parts.filter((x) => x.group === q.group) : [q];
-        for (const m of mates) {
-          const m0 = h0.parts.find((x) => x.id === m.id);
-          const mv = (v) => ({ X: v.X + ds[0], Y: v.Y + ds[1], Z: v.Z + ds[2] });
-          m.pos = mv(m0.pos); if (m0.from) m.from = mv(m0.from); if (m0.to) m.to = mv(m0.to);
-          if (m0.array && m0.array.kind === "spine") m.array = Object.assign({}, m0.array, { from: m0.array.from + ds[0], to: m0.array.to + ds[0] });
-        }
-        void q0;
-      } else if (t.kind === "body") {
-        const q = h.bodies.find((x) => x.id === t.id), q0 = h0.bodies.find((x) => x.id === t.id); if (!q) return;
-        q.pos = { X: Math.round(q0.pos.X + d[0] / (st.length || 1)), Y: Math.round(q0.pos.Y + d[1] / (st.beam || 1)), Z: Math.round(q0.pos.Z + d[2] / (st.height || 1)) };
+      } else if (ITEM.has(t.kind)) { // everything selected, with whatever is grouped with it
+        const ds = [Math.round(d[0] / (st.length || 1)), Math.round(d[1] / (st.beam || 1)), Math.round(d[2] / (st.height || 1))], was = new Map(G.itemsOf(h0).map((x) => [x.id, x]));
+        for (const x of G.itemsOf(h)) if (drag.ids.has(x.id) && was.has(x.id)) G.moveItem(x, was.get(x.id), ds);
       }
       // live: rebuild just this hull's mesh, keep the gizmo
       S.builds.set(h.id, buildHull(h));
@@ -1122,7 +1194,7 @@
     isLocked(layer) { return !!(S.viewer && S.viewer.opts.locked[layer]); },
   };
   let qd = null;
-  function quickDraw() { if (qd) return; qd = requestAnimationFrame(() => { qd = null; if (!S.viewer) return; S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), S.sel, null, true); }); }
+  function quickDraw() { if (qd) return; qd = requestAnimationFrame(() => { qd = null; if (!S.viewer) return; S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), selShown(), null, true); }); }
 
   // ------------------------------------------------------------------ files
   async function save(as) {
@@ -1266,7 +1338,7 @@
       <li><b>Shape</b>: character knobs reshape the whole hull without touching the stations (Bake writes them in). <i>Variations</i> (V) makes alternatives; snapshots keep a shape to come back to (B flips to the selected one and back).</li>
       <li><b>Bodies</b>: pods, booms, prongs, nacelles, each a loft of its own, placed and mirrored like parts.</li>
       <li><b>Parts</b>: boxes, wedges, plates, fins, curved fins, cylinders, struts, rings and arches; arrays repeat them; groups move together; layers hide or lock.</li>
-      <li><b>Library</b>: pieces to drop onto the hull: they snap to the surface and face out of it.</li>
+      <li><b>Library</b>: pieces to drop onto the hull: they snap to the surface and face out of it. Your own prefabs go here: select parts and bodies (Ctrl+click), then Ctrl+G.</li>
       <li><b>Reference</b>: an OBJ to trace over (a converted EVE hull, say); fit one station or the whole hull to it.</li>
       <li><b>Models</b>: GLB or glTF from Blender. <i>+ Model…</i> (Parts) imports parts; <i>Use a model…</i> (Hull) or <i>+ From model…</i> (the hull list) makes a model the main hull. Bow along Blender's +X, metres, matches this tool's own export. <i>Reload from file</i> picks up changes made in Blender.</li></ol>
       <p><b>Generate</b> (G, or <i>+ Generate…</i> under the hull list): whole hulls from a seed, by class, archetype (dagger, brick, needle, hammerhead, split prow, carrier, cathedral), length and detail, with the class's weapons. Keep the ones you like; they're ordinary hulls.</p>
@@ -1274,7 +1346,7 @@
       <li><b>Engines</b>: one or more, at the stern of the hull or of a body: EngineSocket, EngineSocket_02 ...</li>
       <li><b>Export</b> (Ctrl+E): one GLB holding everything, or straight into a Ship Designer project.</li></ol>
       <h4>Units</h4><p>Metres everywhere, here and in the Ship Designer: X forward, Y right (starboard), Z up; rotators in degrees. The files keep the game's own cm (1 m = 100). <i>Scale…</i> at the top of the panel makes the whole ship bigger or smaller, the same in every direction; <i>Dimensions</i> shows length, beam and height beside it, and <i>Compare</i> puts a Star Citizen ship's box next to it. The smallest ships are about 100 m long.</p>
-      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl+D</kbd> duplicate the hull · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
+      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl</kbd>+click add a part or body to the selection, or take it away · <kbd>Shift</kbd>+click select a run in a list · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+G</kbd> bundle the selection into a prefab · <kbd>Del</kbd> delete it · <kbd>Ctrl+D</kbd> duplicate it, or the hull with no part or body selected · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
       <div class="btns"><button data-close class="primary">Close</button></div></div>`);
   }
 
@@ -1290,11 +1362,14 @@
       if (e.ctrlKey && k === "s") { e.preventDefault(); save(e.shiftKey); }
       else if (e.ctrlKey && k === "o") { e.preventDefault(); open(); }
       else if (e.ctrlKey && k === "e") { e.preventDefault(); exportDialog(); }
-      else if (e.ctrlKey && k === "d") { e.preventDefault(); duplicateHull(); }
+      else if (e.ctrlKey && k === "d") { e.preventDefault(); if (modalOpen) return; if (picked().length) duplicatePicked(); else duplicateHull(); }
+      else if (e.ctrlKey && k === "g") { e.preventDefault(); if (!modalOpen) bundle(); }
+      else if (e.ctrlKey && k === "a" && !typing && !modalOpen) { e.preventDefault(); selectAll(); }
       else if (e.ctrlKey && k === "z" && !typing) { e.preventDefault(); undo(); }
       else if (e.ctrlKey && k === "y" && !typing) { e.preventDefault(); redo(); }
       else if (k === "escape") { if (modalOpen) closeModal(); else if (S.placeMode) setPlaceMode(null); else if (S.pinMode) setPinMode(false); else if (!typing) { S.sel = {}; renderEditor(); drawView(); } }
       else if (typing || e.ctrlKey || e.altKey || modalOpen) return;
+      else if (k === "delete") removePicked();
       else if (k === "h") { const t = $("#heatToggle"); t.checked = !t.checked; t.onchange({ target: t }); }
       else if (k === "f") S.viewer.view("persp");
       else if (k >= "1" && k <= "6") S.viewer.view(["persp", "top", "side", "front", "aft", "under"][+k - 1]);
@@ -1326,6 +1401,6 @@
     if (window.HBViewer) boot(); else window.addEventListener("viewer-ready", boot, { once: true });
   }
   S.viewerReady = () => !!S.viewer;
-  S.api = { scaleDialog, edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, generateDialog, setPlaceMode, allPieces, importDialog, reloadMesh, tidyDialog };
+  S.api = { picked, scaleDialog, edit, rebuild, renderEditor, drawView, toggleAB, variationsDialog, generateDialog, setPlaceMode, allPieces, importDialog, reloadMesh, tidyDialog };
   window.addEventListener("DOMContentLoaded", start);
 })();

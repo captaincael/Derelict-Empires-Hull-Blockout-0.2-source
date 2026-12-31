@@ -56,6 +56,9 @@ class Viewer {
     this.pickables = [];
     this.ctx = {};
     this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, ref: true, look: "shaded", tint: "Steel", ortho: false, dims: true, compare: "", hidden: {}, locked: {} };
+    // Ctrl/Shift+click selects, also what's behind the gizmo's handles.
+    host.addEventListener("pointerdown", (e) => { this.gizmo.enabled = !(e.ctrlKey || e.metaKey || e.shiftKey); }, true);
+    window.addEventListener("pointerup", () => { this.gizmo.enabled = true; });
     let down = null;
     this.renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
     this.renderer.domElement.addEventListener("pointerup", (e) => {
@@ -192,7 +195,7 @@ class Viewer {
     const body = this.sel.kind === "body" && hull.bodies.find((p) => p.id === this.sel.id);
     let attached = this.attachedStation;
     if (part || body) {
-      const pf = b.faces.filter((f) => (part ? f.part === part.id : f.body === body.id));
+      const all = new Set(this.sel.ids || [this.sel.id]), pf = b.faces.filter((f) => all.has(f.part) || all.has(f.body)); // everything selected
       const op = [];
       for (const f of pf) for (let i = 0; i < f.pts.length; i++) { const a = f.pts[i], q = f.pts[(i + 1) % f.pts.length]; op.push(a[0], a[2], a[1], q[0], q[2], q[1]); }
       const og = new THREE.BufferGeometry(); og.setAttribute("position", new THREE.Float32BufferAttribute(op, 3));
@@ -383,16 +386,17 @@ class Viewer {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(p, this.camera);
-    const handles = this.pickables.filter((o) => o.userData.kind !== "surface");
+    const more = e.ctrlKey || e.metaKey || e.shiftKey; // adding to the selection: parts and bodies only
+    const handles = more ? [] : this.pickables.filter((o) => o.userData.kind !== "surface");
     const hh = this.ray.intersectObjects(handles, false)[0];
     if (hh && !this.placing) { this.cb.onPick && this.cb.onPick(hh.object.userData); return; }
     const hits = this.mesh ? this.ray.intersectObject(this.mesh, false) : [];
     // skip faces on locked layers (they can't be picked)
     const hit = hits.find((x) => { const f = this.b.faces[this.mesh.userData.faceOf[x.faceIndex]]; return this.placing || !f || !(this.cb.isLocked && this.cb.isLocked(f.layer)); });
-    if (!hit) { this.cb.onPick && this.cb.onPick({ kind: "none" }); return; }
+    if (!hit) { this.cb.onPick && this.cb.onPick({ kind: "none", more }); return; }
     const face = this.mesh.userData.faceOf[hit.faceIndex];
     const f = this.b.faces[face];
-    this.cb.onPick && this.cb.onPick({ kind: "surface", point: fromT(hit.point), face, part: f ? f.part : null, body: f ? f.body : null, alt: e.altKey });
+    this.cb.onPick && this.cb.onPick({ kind: "surface", point: fromT(hit.point), face, part: f ? f.part : null, body: f ? f.body : null, alt: e.altKey, more });
   }
   setPlacing(on) { this.placing = on; this.renderer.domElement.style.cursor = on ? "crosshair" : ""; }
   // Camera presets: persp, top, side, front, aft, under; frame the hull.

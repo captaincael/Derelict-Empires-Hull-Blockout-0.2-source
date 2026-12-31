@@ -61,8 +61,13 @@ points the Hyperborea editor at (it opens `.dehull` files).
   merged part no longer conforms or resizes like the parts did (undo brings them back).
   Parts with the same *Group* move together; *Layer* (Structure, Detail, Greebles) lets the view hide or lock them
   (Shift+click a layer to lock). Separate closed shells, no booleans. Drag with the gizmo.
+- **Several at once**: Ctrl+click parts and bodies, in the view or the lists, adds or takes away; Shift+click takes a run
+  in a list; Ctrl+A all (not hidden or locked layers). They move, duplicate (Ctrl+D), group and delete (Del) together.
+- **Prefabs**: Ctrl+G bundles the selection (and what's grouped with it) into a prefab: a Library piece, also on the Parts
+  and Bodies tabs. Each placed copy is a group of its own; changing one leaves the prefab and other copies alone. A mix of
+  mirrored and unmirrored things (a bridge and its pair of pods) keeps its mirroring and goes on the centreline.
 - **Library**: pieces to drop onto any hull: they snap to the surface, face out of it, and are mirrored off the
-  centreline (Alt: one side). Starter pieces, plus your own (*→ Library* on a part or group), kept in
+  centreline (Alt: one side). Starter pieces, plus your own prefabs (Ctrl+G, or *→ Library* on a part or body), kept in
   `hull-blockout-library.json` in the app's user data, for every project.
 - **Reference**: an OBJ to trace over (e.g. a converted EVE hull from `Pictures\Eveonline_model_ref`), shown as a
   ghost; EVE or game axes, scale, offset, yaw, flip. *Match this hull's length* lines it up; *Fit the main hull*
