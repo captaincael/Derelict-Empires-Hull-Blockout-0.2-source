@@ -15,6 +15,9 @@ Cartographer. three.js is vendored into `app/vendor` by `npm run vendor`.
 ## Build the Windows app
 
     npm run build-win
+    npm run release                                 (that, zipped)
+    npm run release -- --publish --notes notes.md   (and published on GitHub, where the Tool Manager installs it from:
+                                                     bump the version in package.json, commit and push first)
 
 The portable app goes to `dist/Derelict Empires Hull Blockout-win32-x64/`. The installed copy lives in
 `Tools/Derelict-Empires-Hull-Blockout-0.2-win64/`, which `Derelict_Empires/HyBrazil/hull-blockout.hybrazil.json`

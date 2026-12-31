@@ -14,8 +14,8 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 
-// The Ship Designer near this tool: an installed copy (Tools/Derelict-Empires-Ship-Designer-<v>-win64, newest first),
-// else its source. { exe, js } (js: the folder with model.js and schema.js).
+// The Ship Designer near this tool: one the Tool Manager installed (<install folder>/<tool id>/Derelict Empires Ship
+// Designer-win32-x64), an installed copy (Tools/Derelict-Empires-Ship-Designer-<v>-win64, newest first), else its source. { exe, js } (js: the folder with model.js and schema.js).
 function findDesigner(fromDir, override) {
   const tryDir = (d) => {
     for (const js of [path.join(d, "resources", "app", "app", "js"), path.join(d, "app", "js")]) {
@@ -29,6 +29,8 @@ function findDesigner(fromDir, override) {
   if (override) { const r = tryDir(override); if (r) return r; }
   let d = fromDir;
   for (let i = 0; i < 8; i++) {
+    const managed = subdirs(d).map((n) => tryDir(path.join(d, n, "Derelict Empires Ship Designer-win32-x64"))).find((r) => r && r.exe);
+    if (managed) return managed;
     const tools = path.basename(d).toLowerCase() === "tools" ? d : path.join(d, "Tools");
     if (fs.existsSync(tools)) {
       const names = fs.readdirSync(tools).filter((n) => /^Derelict-Empires-Ship-Designer-/i.test(n));
@@ -39,6 +41,9 @@ function findDesigner(fromDir, override) {
     const up = path.dirname(d); if (up === d) break; d = up;
   }
   return null;
+}
+function subdirs(d) {
+  try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name); } catch (e) { return []; }
 }
 function loadModel(js) {
   // model.js reads Schema from the global (as in the page) or requires it beside itself.
@@ -104,7 +109,9 @@ function exportToDeships(o, M) {
 }
 
 function launch(exe, file) {
-  const p = spawn(exe, [file], { detached: true, stdio: "ignore", cwd: path.dirname(exe) });
+  // In this tool's own working folder: the Tool Manager starts tools in the Derelict Empires folder, and the Ship Designer
+  // finds the game from there.
+  const p = spawn(exe, [file], { detached: true, stdio: "ignore" });
   p.unref();
 }
 

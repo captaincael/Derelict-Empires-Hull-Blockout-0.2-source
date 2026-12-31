@@ -33,9 +33,11 @@ const guard = (fn) => async (_e, ...a) => { try { return await fn(...a); } catch
 const FILTER = [{ name: "Hull Blockout project", extensions: ["dehull"] }];
 
 // A likely Hyperborea project next to the tool: <Derelict Empires>/Derelict_Empires_Hyperborea/<project>/ (the tool
-// lives in <Derelict Empires>/Tools/<tool folder>[/resources/app]).
-function guessProject() {
-  let d = __dirname;
+// lives in <Derelict Empires>/Tools/<tool folder>[/resources/app]). Installed by the Tool Manager it lives elsewhere, but
+// is started in <Derelict Empires>, so that's looked in too.
+function guessProject() { return projectNear(__dirname) || projectNear(process.cwd()); }
+const findDesigner = (dir) => sd.findDesigner(__dirname, dir) || sd.findDesigner(process.cwd());
+function projectNear(d) {
   for (let i = 0; i < 7; i++) {
     const hb = path.join(d, "Derelict_Empires_Hyperborea");
     if (fs.existsSync(hb)) {
@@ -87,9 +89,9 @@ ipcMain.handle("pickPath", guard(async (o) => {
 ipcMain.handle("defaultExportPath", (_e, name) => defaultExportPath(name));
 ipcMain.handle("exists", (_e, p) => !!p && fs.existsSync(p));
 // The Ship Designer: where it is, export a ship into a .deships, launch it.
-ipcMain.handle("sdInfo", guard((dir) => { const f = sd.findDesigner(__dirname, dir); return f ? { dir: f.dir, exe: f.exe, js: f.js } : null; }));
+ipcMain.handle("sdInfo", guard((dir) => { const f = findDesigner(dir); return f ? { dir: f.dir, exe: f.exe, js: f.js } : null; }));
 ipcMain.handle("sdExport", guard((o) => {
-  const f = sd.findDesigner(__dirname, o.designerDir);
+  const f = findDesigner(o.designerDir);
   if (!f) throw new Error("The Ship Designer wasn't found next to this tool. Pick its folder in the export dialog.");
   const r = sd.exportToDeships(o, sd.loadModel(f.js));
   if (o.open) {

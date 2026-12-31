@@ -58,5 +58,10 @@ const h2 = G.duplicateHull(P, h); P.hulls.push(h2);
 const r3 = sd.exportToDeships(Object.assign(opts(), { ship: "Destroyer", hullId: h2.id, hullName: h2.name }), M);
 D = M.load(fs.readFileSync(ds, "utf8"));
 ok(r3.created && D.ships.length === 2, "a second hull adds a second ship");
+// Installed by the Tool Manager: <install folder>/<tool id>/<app folder>, whatever the install folder is called.
+const inst = path.join(dir, "Apps"), sdDir = path.join(inst, "some-id", "Derelict Empires Ship Designer-win32-x64"), hbDir = path.join(inst, "hull-id", "Derelict Empires Hull Blockout-win32-x64", "resources", "app");
+fs.cpSync(f.js, path.join(sdDir, "resources", "app", "app", "js"), { recursive: true }); fs.writeFileSync(path.join(sdDir, "Derelict Empires Ship Designer.exe"), ""); fs.mkdirSync(hbDir, { recursive: true });
+const g = sd.findDesigner(hbDir);
+ok(g && g.dir === sdDir && g.exe, "a Ship Designer the Tool Manager installed is found");
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);
