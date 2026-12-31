@@ -2125,6 +2125,60 @@
     x.pos = mv(x0.pos); if (x0.from) x.from = mv(x0.from); if (x0.to) x.to = mv(x0.to);
     if (x0.array && x0.array.kind === "spine") { x.array = Object.assign({}, x0.array); for (const k of ["from", "to"]) if (typeof x0.array[k] === "number") x.array[k] = x0.array[k] + d[0]; }
   }
+  const xyz = (v) => [num(v && v.X), num(v && v.Y), num(v && v.Z)], asXYZ = (a) => ({ X: tidy(a[0]), Y: tidy(a[1]), Z: tidy(a[2]) });
+  // What turning or scaling these goes about, in game space (style applied): { p, R }. One thing turns about its own
+  // place (a strut, its middle) and its own axes; several, about the middle of their places and the ship's axes, on the
+  // centreline when only some of them are mirrored (so a set stays a set).
+  function pivotOf(hull, ids) {
+    const q = new Set(ids), own = itemsOf(hull).filter((x) => q.has(x.id)); if (!own.length) return null;
+    const at = own.map((x) => styleScalePoint(hull, x.kind === "strut" && x.from && x.to ? mul(add(xyz(x.from), xyz(x.to)), 0.5) : xyz(x.pos)));
+    if (own.length === 1) return { p: at[0], R: Axes.rotatorToMatrix((own[0].kind !== "strut" && own[0].rot) || {}) };
+    const p = [0, 1, 2].map((i) => (Math.min(...at.map((a) => a[i])) + Math.max(...at.map((a) => a[i]))) / 2);
+    if (own.some((x) => x.mirror) && own.some((x) => !x.mirror)) p[1] = 0;
+    return { p, R: Axes.rotatorToMatrix({}) };
+  }
+  // x's places (its own, a strut's ends, a line array's step) put through the matrix M about pivot p, from where x0's are.
+  // An array along the hull keeps to the hull: its run only shifts with the part.
+  function placeItem(hull, x, x0, M, p) {
+    const go = (v) => unstylePoint(hull, add(p, matApply(M, sub(styleScalePoint(hull, xyz(v)), p))));
+    if (x0.pos) x.pos = asXYZ(go(x0.pos));
+    if (x0.from && x0.to) { x.from = asXYZ(go(x0.from)); x.to = asXYZ(go(x0.to)); }
+    const A = x0.array; if (!A) return;
+    x.array = clone(A);
+    if (A.kind === "spine") { for (const k of ["from", "to"]) if (typeof A[k] === "number") x.array[k] = tidy(A[k] + num(x.pos.X) - num(x0.pos.X)); }
+    else if (A.kind !== "ring" && A.step) { const s = styleOf(hull), S = [s.length, s.beam, s.height]; x.array.step = asXYZ(matApply(M, xyz(A.step).map((v, i) => v * S[i])).map((v, i) => v / (S[i] || 1))); }
+  }
+  // Turn x by R (a matrix in game space) about p, from how x0 stands.
+  function turnItem(hull, x, x0, R, p) {
+    placeItem(hull, x, x0, R, p);
+    if (x0.kind !== "strut") x.rot = rotatorOf(matMul(R, Axes.rotatorToMatrix(x0.rot || {})));
+  }
+  // Scale x by k = [length, width, height] along the axes A (a matrix; its own when it's alone) about p, from x0. The
+  // engines on a body go with it (engines0: as they were).
+  function stretchItem(hull, x, x0, k, A, p, engines0) {
+    k = k.map((v) => Math.max(0.01, num(v, 1)));
+    const same = near1(k[0], k[1]) && near1(k[1], k[2]), size = (v, f) => (num(v) > 0 ? Math.max(0.1, tidy(num(v) * f)) : v);
+    placeItem(hull, x, x0, matMul(matMul(A, [[k[0], 0, 0], [0, k[1], 0], [0, 0, k[2]]]), matT(A)), p);
+    if (x0.stations) {
+      x.stations.forEach((s, i) => {
+        const s0 = x0.stations[i], a = num(s0.pitch) * D2R, u = Math.sin(a) * k[0], v = Math.cos(a) * k[2], lean = !x0.followSpine && a; // (a leaning section leans by another angle once stretched)
+        s.x = tidy(num(s0.x) * k[0]); s.z = tidy(num(s0.z) * k[2]); s.w = tidy(num(s0.w) * k[1]);
+        s.h = tidy(num(s0.h) * (lean ? Math.hypot(u, v) : k[2])); if (lean) s.pitch = tidy(Math.atan2(u, v) * R2D);
+        if (typeof s0.y === "number") s.y = tidy(s0.y * k[1]);
+      });
+      for (const e of hull.engines || []) {
+        const e0 = e.body === x0.id && (engines0 || []).find((q) => q.id === e.id); if (!e0) continue;
+        [["length", 0], ["Y", 1], ["width", 1], ["Z", 2], ["height", 2]].forEach(([q, i]) => { e[q] = tidy(num(e0[q]) * k[i]); });
+      }
+      return;
+    }
+    const z = x0.size || {};
+    if (x0.kind === "strut") { if (same) x.size = { X: size(z.X, k[0]), Y: size(z.Y, k[0]), Z: size(z.Z, k[0]) }; return; } // stretched one way, a strut only gets longer
+    const r = Math.abs(k[1] - 1) > Math.abs(k[2] - 1) ? k[1] : k[2], f = x0.kind === "ring" ? [k[0], r, r] : k; // a ring stays round
+    x.size = { X: size(z.X, f[0]), Y: size(z.Y, f[1]), Z: size(z.Z, f[2]) };
+    if (typeof x0.sweep === "number") x.sweep = tidy(x0.sweep * k[0]);
+  }
+  const near1 = (a, b) => Math.abs(a - b) < 1e-6;
   const freeName = (names, base) => { const t = new Set(names); let s = base; for (let i = 2; t.has(s); i++) s = base + " " + i; return s; };
   // Copies moved by d. A group copied whole is a group of its own; one part of a group stays in it.
   function duplicateItems(hull, ids, d) {
@@ -2935,7 +2989,7 @@
     spinePitches, bakeStyle, variations, generateHull, ARCHETYPES, CLASS_GEN, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
     parseOBJ, refTris, refBounds, refSlice, fitStation, fitStations, makePiece,
     surfaceCtx, castAt, seatAt, conformFaces, shellFaces, BOXY, tidyParts, csgUnion, sandTris, unstylePoint,
-    readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, itemsOf, withMates, moveItem, duplicateItems, removeItems, bundlePiece, onCentreline, placePiece, pieceFrom, starterPieces, triBudget,
+    readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, itemsOf, withMates, moveItem, pivotOf, turnItem, stretchItem, duplicateItems, removeItems, bundlePiece, onCentreline, placePiece, pieceFrom, starterPieces, triBudget,
     matMul, matT, matCols, rotatorOf, matApply,
     arcRays, arcCentre, selfSymmetric, candidates, flushFits, solve, heat, buildMesh, build, platformShell,
     gameHardpoints, sidecar, shipData, boundsOf, toGLB, readGLB, fromGLB, validate, safeName,

@@ -60,7 +60,13 @@ points the Hyperborea editor at (it opens `.dehull` files).
   the hull, or deleted when nothing is near. Big clusters (over 8 parts) and messy unions are left as they are; a
   merged part no longer conforms or resizes like the parts did (undo brings them back).
   Parts with the same *Group* move together; *Layer* (Structure, Detail, Greebles) lets the view hide or lock them
-  (Shift+click a layer to lock). Separate closed shells, no booleans. Drag with the gizmo.
+  (Shift+click a layer to lock). Separate closed shells, no booleans.
+- **Gizmo**: *Move* (W), *Rotate* (E) and *Scale* (R), at the top of the view, for the selected parts and bodies. One
+  alone turns and scales about its own place and axes (the middle handle scales it evenly); several, or a group, turn
+  about their middle and scale evenly. A strut stretched one way keeps its thickness, a ring stays round, a line array
+  turns and scales as one run (an array along the hull stays on the hull), and a body's engines are scaled with it.
+  Stations and profile points only move. With *Snap* on (beside the buttons while rotating; 15° unless you change it)
+  it turns in steps from the angle it's at; Shift, pressed during the drag, switches that for the moment.
 - **Several at once**: Ctrl+click parts and bodies, in the view or the lists, adds or takes away; Shift+click takes a run
   in a list; Ctrl+A all (not hidden or locked layers). They move, duplicate (Ctrl+D), group and delete (Del) together.
 - **Prefabs**: Ctrl+G bundles the selection (and what's grouped with it) into a prefab: a Library piece, also on the Parts
@@ -175,6 +181,7 @@ Designer before exporting into it, or it keeps its own copy. Then pick weapons t
 | `test/shipdesigner.js` | Ship Designer export (`npm test`): new project, update keeping weapons and hand-made sockets, no data errors |
 | `test/gltf-fixture.js` | Writes small GLB / glTF files the way Blender's exporter does, for the import tests |
 | `test/ui.js` | Drives the real app with Playwright (borrowed from the Research Designer's node_modules), exports to a temp folder |
+| `test/gizmo.js` | Drags the gizmo in the real app: move, rotate, scale, one thing or several, undo |
 | `test/make_icon.js` | Draws `icon.png` / `icon.ico` |
 
 Stored units and axes are the game's (Unreal's): cm, degrees; X forward, Y right, Z up. The app shows metres.

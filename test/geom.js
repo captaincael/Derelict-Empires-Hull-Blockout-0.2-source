@@ -705,5 +705,49 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   ok(!G.placePiece(o, pc, [0, 40, 0], [0, 0, 1], { mirror: false }).bodies[0].mirror, "Alt still places one side only"); const b = G.build(o, S); ok(b.faces.some((f) => f.body === r.bodies[0].id && f.mirrored) && !b.error, "and it builds");
 }
 
+// --- turning and scaling (the gizmo)
+{
+  const pts = (h) => G.buildFaces(h).filter((f) => f.src !== "hull").flatMap((f) => f.pts), M = (r) => G.Axes.rotatorToMatrix(r);
+  // every corner of a has gone where f sends it (whatever order the faces come in)
+  const went = (a, b, f, e = 0.05) => a.length === b.length && a.every((p) => { const q = f(p); return b.some((r) => q.every((v, i) => near(v, r[i], e))); });
+  const about = (m, p) => (q) => G.add(p, G.matApply(m, G.sub(q, p)));
+  const kit = () => {
+    const { h } = fresh(), box = Object.assign(G.newPart("box", { X: 100, Y: 300, Z: 200 }), { size: { X: 80, Y: 40, Z: 20 }, rot: { Pitch: 10, Yaw: 20, Roll: 30 } });
+    const run = Object.assign(G.newPart("block", { X: 0, Y: 300, Z: 260 }), { sweep: 15, array: { kind: "line", count: 3, step: { X: -50, Y: 10, Z: 0 } } });
+    const strut = Object.assign(G.newPart("strut", { X: 0, Y: 300, Z: 100 }), { segments: 8 }), pod = Object.assign(G.newBody("pod", { X: 50, Y: 400, Z: 150 }), { mirror: false, rot: { Pitch: 5, Yaw: 15, Roll: -20 } });
+    pod.stations.forEach((s, i) => { s.pitch = i * 8; s.z = i * 5; });
+    h.parts = [box, run, strut]; h.bodies = [pod]; return { h, box, run, strut, pod };
+  };
+  const only = (h, x) => { h.parts = h.parts.filter((y) => y === x); h.bodies = h.bodies.filter((y) => y === x); };
+  const R = M({ Pitch: 25, Yaw: -40, Roll: 70 });
+  for (const w of ["box", "run", "pod"]) {
+    const k = kit(), x = k[w]; only(k.h, x); const a = pts(k.h), x0 = G.clone(x), pv = G.pivotOf(k.h, [x.id]);
+    G.turnItem(k.h, x, x0, R, pv.p); ok(went(a, pts(k.h), about(R, pv.p), 0.2), `a ${w} turns as a solid thing`);
+  }
+  for (const w of ["box", "run", "pod"]) for (const s of [[2, 1, 1], [1, 0.5, 3]]) {
+    if (w === "run") continue;
+    const k = kit(), x = k[w]; only(k.h, x); const a = pts(k.h), pv = G.pivotOf(k.h, [x.id]), W = G.matMul(G.matMul(pv.R, [[s[0], 0, 0], [0, s[1], 0], [0, 0, s[2]]]), G.matT(pv.R));
+    G.stretchItem(k.h, x, G.clone(x), s, pv.R, pv.p); ok(went(a, pts(k.h), about(W, pv.p), 0.2), `a ${w} stretches along its own axes (${s})`);
+  }
+  {
+    // all together, evenly: the same thing, bigger, about their middle
+    const { h } = kit(), all = G.itemsOf(h), a = pts(h), pv = G.pivotOf(h, all.map((x) => x.id)), was = G.clone(all);
+    all.forEach((x, i) => G.stretchItem(h, x, was[i], [1.5, 1.5, 1.5], pv.R, pv.p)); ok(went(a, pts(h), (p) => G.add(pv.p, G.mul(G.sub(p, pv.p), 1.5)), 0.2), "several scale evenly about their middle");
+  }
+  {
+    const { h, strut, box, pod } = kit(), s0 = G.clone(strut), pv = G.pivotOf(h, [strut.id]); ok(near(pv.p[1], (s0.from.Y + s0.to.Y) / 2), "a strut's pivot is its middle");
+    G.stretchItem(h, strut, s0, [1, 2, 1], pv.R, pv.p); ok(near(strut.to.Y - strut.from.Y, 2 * (s0.to.Y - s0.from.Y)) && strut.size.Y === s0.size.Y, "stretched, a strut gets longer, not thicker");
+    const ring = G.newPart("ring", { X: 0, Y: 0, Z: 0 }), r0 = G.clone(ring); G.stretchItem(h, ring, r0, [1, 1, 2], M({}), [0, 0, 0]); ok(ring.size.Y === 2 * r0.size.Y && ring.size.X === r0.size.X, "a ring stays round");
+    h.engines[0].body = pod.id; const e0 = G.clone(h.engines), p0 = G.clone(pod); G.stretchItem(h, pod, p0, [2, 3, 1], M(pod.rot), [50, 400, 150], e0); ok(h.engines[0].width === 3 * e0[0].width && h.engines[0].height === e0[0].height && h.engines[0].length === 2 * e0[0].length, "a body's engine is scaled with it");
+    G.stretchItem(h, box, G.clone(box), [-3, 0, 1], M(box.rot), [100, 300, 200]); ok(box.size.X > 0 && box.size.Y > 0, "nothing scales through zero");
+    box.mirror = true; ok(G.pivotOf(h, [box.id, strut.id]).p[1] === 0, "a set about the centreline turns about the centreline");
+  }
+  {
+    // on a reshaped hull it still turns in place
+    const { h, box } = kit(); only(h, box); Object.assign(h.style, { length: 1.4, beam: 0.8, hook: 0.5 }); const pv = G.pivotOf(h, [box.id]), p0 = G.clone(box.pos); G.turnItem(h, box, G.clone(box), R, pv.p);
+    ok(["X", "Y", "Z"].every((q) => near(box.pos[q], p0[q], 0.01)), "with the character knobs on, it turns where it stands");
+  }
+}
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

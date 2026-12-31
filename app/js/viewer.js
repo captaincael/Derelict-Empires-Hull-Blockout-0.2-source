@@ -50,14 +50,17 @@ class Viewer {
       if (e.value) this.cb.onDragStart && this.cb.onDragStart(this.dragTarget);
       else { this.cb.onDragEnd && this.cb.onDragEnd(this.dragTarget); this.justDragged = true; }
     });
-    this.gizmo.addEventListener("objectChange", () => { if (this.dragTarget && this.gizmo.object) this.cb.onDrag && this.cb.onDrag(this.dragTarget, fromT(this.gizmo.object.position)); });
+    this.gizmo.addEventListener("objectChange", () => { this.steadyScale(); if (this.dragTarget && this.gizmo.object) this.cb.onDrag && this.cb.onDrag(this.dragTarget, fromT(this.gizmo.object.position), this.gizmoPose()); });
+    this.snap = { on: true, deg: 15 }; // turning goes in steps; Shift held during the drag: the other way
+    this.gizmoMode = "move"; // move, rotate or scale: parts and bodies (stations and their points only move)
     this.ray = new THREE.Raycaster();
     this.ray.params.Line = { threshold: 6 };
     this.pickables = [];
     this.ctx = {};
     this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, ref: true, look: "shaded", tint: "Steel", ortho: false, dims: true, compare: "", hidden: {}, locked: {} };
     // Ctrl/Shift+click selects, also what's behind the gizmo's handles.
-    host.addEventListener("pointerdown", (e) => { this.gizmo.enabled = !(e.ctrlKey || e.metaKey || e.shiftKey); }, true);
+    host.addEventListener("pointerdown", (e) => { this.ptr0 = this.ptr = [e.clientX, e.clientY]; this.gizmo.enabled = !(e.ctrlKey || e.metaKey || e.shiftKey); }, true);
+    window.addEventListener("pointermove", (e) => { this.ptr = [e.clientX, e.clientY]; this.gizmo.setRotationSnap(this.snap.on !== e.shiftKey ? (this.snap.deg * Math.PI) / 180 : null); }, true);
     window.addEventListener("pointerup", () => { this.gizmo.enabled = true; });
     let down = null;
     this.renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
@@ -204,7 +207,10 @@ class Viewer {
       const layer = part ? part.layer : body.layer;
       if (!this.opts.locked[layer]) {
         const at = part ? (part.kind === "strut" ? part.from : part.pos) : body.pos;
-        const anchor = new THREE.Object3D(); anchor.position.copy(T(G.styleScalePoint(hull, [at.X, at.Y, at.Z]))); this.overlay.add(anchor);
+        const anchor = new THREE.Object3D(), pv = this.gizmoMode !== "move" && G.pivotOf(hull, G.withMates(hull, this.sel.ids || [this.sel.id]).map((x) => x.id));
+        anchor.position.copy(T(pv ? pv.p : G.styleScalePoint(hull, [at.X, at.Y, at.Z])));
+        if (pv) anchor.quaternion.set(...G.quatFromMatrix(G.Axes.swap(pv.R)));
+        this.overlay.add(anchor);
         this.attach(anchor, { kind: part ? "part" : "body", id: (part || body).id }, { x: true, y: true, z: true });
         attached = true;
       }
@@ -321,8 +327,33 @@ class Viewer {
   }
   attach(obj, target, axes) {
     this.dragTarget = target;
+    const mode = target.kind === "part" || target.kind === "body" ? this.gizmoMode : "move";
+    this.gizmo.setMode({ move: "translate", rotate: "rotate", scale: "scale" }[mode]);
+    this.gizmo.setSpace(mode === "move" ? "world" : "local");
     this.gizmo.attach(obj);
     this.gizmo.showX = axes.x; this.gizmo.showY = axes.y; this.gizmo.showZ = axes.z;
+  }
+  // Scaling by how far the mouse has gone, not (as three.js has it) by its distance from the middle, which leaps when a
+  // handle is taken near the middle and turns inside out past it: 150 px outward along the handle is e times bigger,
+  // and for the handles between axes and the middle one, up and right is bigger.
+  steadyScale() {
+    const z = this.gizmo, o = z.object; if (z.mode !== "scale" || !o || !z.axis || !this.ptr0) return;
+    const d = [this.ptr[0] - this.ptr0[0], this.ptr[1] - this.ptr0[1]], i = z.axis.length === 1 ? "XYZ".indexOf(z.axis) : -1;
+    let px = d[0] - d[1];
+    if (i >= 0) {
+      const r = this.renderer.domElement.getBoundingClientRect(), scr = (v) => { const q = v.clone().project(this.camera); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; };
+      const step = this.camera.position.distanceTo(o.position) * 0.05, c = scr(o.position), e = scr(o.position.clone().add(new THREE.Vector3().setComponent(i, step).applyQuaternion(o.quaternion)));
+      const a = [e[0] - c[0], e[1] - c[1]], l = Math.hypot(...a);
+      if (l > 1) { const side = (this.ptr0[0] - c[0]) * a[0] + (this.ptr0[1] - c[1]) * a[1] < 0 ? -1 : 1; px = (side * (d[0] * a[0] + d[1] * a[1])) / l; }
+    }
+    const f = Math.exp(px / 150);
+    o.scale.set(...["X", "Y", "Z"].map((q) => (z.axis.includes(q) ? f : 1)));
+  }
+  // What the gizmo's object has been put through, in game space: { mode, p: its place, R: its axes (matrix), k: its scale }.
+  gizmoPose() {
+    const o = this.gizmo.object; if (!o) return null;
+    const e = new THREE.Matrix4().makeRotationFromQuaternion(o.quaternion).elements; // column-major
+    return { mode: this.gizmo.mode, p: fromT(o.position), R: G.Axes.swap([[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]]), k: fromT(o.scale) };
   }
   // A socket's axes: X red, Y green, Z (out of the hull) blue, from its rotator.
   locator(sock, color, size, name, on) {

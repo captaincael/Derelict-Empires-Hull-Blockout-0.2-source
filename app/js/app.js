@@ -140,7 +140,7 @@
     const l = picked(); if (l.length < 2) return "";
     const h = hull(), n = (k) => l.filter((x) => x.kind === k).length, q = new Set(pickedIds()), grouped = G.itemsOf(h).some((x) => q.has(x.id) && x.group);
     const say = [n("part") && `${n("part")} part${n("part") > 1 ? "s" : ""}`, n("body") && `${n("body")} bod${n("body") > 1 ? "ies" : "y"}`].filter(Boolean).join(", ");
-    return `<div class="derived" id="selBox"><h4>Selected: ${say}</h4><div class="row"><button class="primary" id="sBundle" title="Ctrl+G">Make prefab…</button><button id="sDup" title="Ctrl+D">Duplicate</button><button id="sGroup" title="So they move together from now on">Group</button>${grouped ? `<button id="sUngroup">Ungroup</button>` : ""}<button id="sDel" class="danger" title="Del">Delete</button></div><div class="note">Drag the arrows to move them together. Esc lets go.</div></div>`;
+    return `<div class="derived" id="selBox"><h4>Selected: ${say}</h4><div class="row"><button class="primary" id="sBundle" title="Ctrl+G">Make prefab…</button><button id="sDup" title="Ctrl+D">Duplicate</button><button id="sGroup" title="So they move together from now on">Group</button>${grouped ? `<button id="sUngroup">Ungroup</button>` : ""}<button id="sDel" class="danger" title="Del">Delete</button></div><div class="note">Move (W), rotate (E) or scale (R) them together in the view. Esc lets go.</div></div>`;
   }
   // Your prefabs, to place from the Parts and Bodies tabs (they're the library's own pieces).
   const prefabRow = () => `<div class="prefabs"><h4><span>Prefabs</span><button class="mini" id="pfNew" title="Bundle the selection (Ctrl+G)" ${picked().length ? "" : "disabled"}>From selection…</button></h4>${S.library.length ? `<div class="addrow">${S.library.map((p) => `<button data-place="${p.id}" class="${S.placeMode === p.id ? "on" : ""}" title="Then click the hull where it goes">+ ${esc(p.name)}</button>`).join("")}</div>` : `<div class="hint">Ctrl+click parts and bodies, in the view or the lists, then Ctrl+G bundles them to place on any hull.</div>`}</div>`;
@@ -1071,9 +1071,12 @@
       ${e ? `<span class="e">✕ ${e} error${e > 1 ? "s" : ""}</span>` : ""}${w ? `<span class="w">⚠ ${w} warning${w > 1 ? "s" : ""}</span>` : ""}${!e && !w ? `<span>No problems</span>` : ""}`;
     $("#status").onclick = () => modal(`<h3>Problems</h3>${v.length ? v.map((x) => `<div class="prob"><span class="lv ${x.level}">${x.level === "error" ? "✕" : "⚠"}</span><span class="tx">${esc(x.msg)}</span></div>`).join("") : "<p class='muted'>None.</p>"}<div class="btns"><button data-close>Close</button></div>`);
   }
+  function setGizmo(mode) { if (drag) return; S.viewer.gizmoMode = mode; renderTools(); drawView(); }
   function renderTools() {
     const o = S.viewer.opts;
-    $("#vtools").innerHTML = `<div class="seg">${[["persp", "3D", 1], ["top", "Top", 2], ["side", "Side", 3], ["front", "Front", 4], ["aft", "Aft", 5], ["under", "Under", 6]].map(([k, l, n]) => `<button data-view="${k}" title="${n}">${l}</button>`).join("")}</div>
+    $("#vtools").innerHTML = `<div class="seg">${[["move", "Move", "W", "Drag parts and bodies about"], ["rotate", "Rotate", "E", "Turn parts and bodies: one about its own axes, several about their middle"], ["scale", "Scale", "R", "Resize parts and bodies: one along its own axes (the middle handle: evenly), several evenly"]].map(([k, l, key, t]) => `<button data-gizmo="${k}" class="${S.viewer.gizmoMode === k ? "on" : ""}" title="${t} (${key}). Stations only move">${l}</button>`).join("")}</div>
+      ${S.viewer.gizmoMode === "rotate" ? `<label title="Turn in steps of this many degrees, from the angle it's at. Hold Shift during a drag to switch this for the moment"><input type="checkbox" id="snapToggle" ${S.viewer.snap.on ? "checked" : ""}> Snap <input type="number" id="snapDeg" value="${S.viewer.snap.deg}" step="5" min="0.5" max="180" style="width:56px"> °</label>` : ""}
+      <div class="seg">${[["persp", "3D", 1], ["top", "Top", 2], ["side", "Side", 3], ["front", "Front", 4], ["aft", "Aft", 5], ["under", "Under", 6]].map(([k, l, n]) => `<button data-view="${k}" title="${n}">${l}</button>`).join("")}</div>
       <button id="orthoBtn" class="${o.ortho ? "on" : ""}" title="Orthographic / perspective (O)">${o.ortho ? "Ortho" : "Persp"}</button>
       <label>Look <select id="lookSel">${[["shaded", "Shaded"], ["clay", "Clay"], ["silhouette", "Silhouette"], ["tint", "Tint"]].map(([v, l]) => `<option value="${v}" ${o.look === v ? "selected" : ""}>${l}</option>`).join("")}</select>${o.look === "tint" ? `<select id="tintSel">${["Gold", "Steel", "Verdigris", "Rust", "Bone"].map((t) => `<option ${o.tint === t ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}</label>
       <label><input type="checkbox" data-opt="wire" ${o.wire ? "checked" : ""}> Wire</label>
@@ -1087,6 +1090,11 @@
       <label title="Length, beam and height beside the ship, in metres"><input type="checkbox" data-opt="dims" ${o.dims ? "checked" : ""}> Dimensions</label>
       <label title="A Star Citizen ship's length × beam × height as a box beside this one">Compare <select id="cmpSel"><option value="">Nothing</option>${U.SHIPS.map((x) => `<option value="${esc(x.name)}" ${o.compare === x.name ? "selected" : ""}>${esc(x.name)} · ${x.length} m</option>`).join("")}</select></label>
       <button id="shotBtn" title="Save the view as a PNG">📷</button>`;
+    $("#vtools").querySelectorAll("[data-gizmo]").forEach((b) => b.onclick = () => setGizmo(b.dataset.gizmo));
+    if ($("#snapToggle")) {
+      $("#snapToggle").onchange = (e) => { S.viewer.snap.on = e.target.checked; };
+      $("#snapDeg").onchange = (e) => { const v = Number(e.target.value); if (v > 0) S.viewer.snap.deg = Math.min(180, Math.max(0.5, v)); e.target.value = S.viewer.snap.deg; };
+    }
     $("#vtools").querySelectorAll("[data-view]").forEach((b) => b.onclick = () => S.viewer.view(b.dataset.view));
     $("#vtools").querySelectorAll("[data-opt]").forEach((c) => c.onchange = () => { S.viewer.set(c.dataset.opt, c.checked); drawView(); });
     $("#lookSel").onchange = (e) => { S.viewer.set("look", e.target.value); renderTools(); drawView(); };
@@ -1143,10 +1151,10 @@
     },
     onDragStart(t) {
       const h = hull();
-      drag = { snap: snapshot(), t, pos: S.viewer.gizmo.object ? [S.viewer.gizmo.object.position.x, S.viewer.gizmo.object.position.z, S.viewer.gizmo.object.position.y] : null, h0: G.clone(h) };
+      drag = { snap: snapshot(), t, pos: S.viewer.gizmo.object ? [S.viewer.gizmo.object.position.x, S.viewer.gizmo.object.position.z, S.viewer.gizmo.object.position.y] : null, h0: G.clone(h), pose: S.viewer.gizmoPose() };
       if (ITEM.has(t.kind)) { const ids = pickedIds(); drag.ids = new Set(G.withMates(h, ids.includes(t.id) ? ids : [t.id]).map((x) => x.id)); }
     },
-    onDrag(t, p) {
+    onDrag(t, p, g) { // g: the gizmo's pose (viewer.gizmoPose), for a turn or a scale
       if (!drag) return;
       const h = hull(), h0 = drag.h0, st = Object.assign({}, G.STYLE_NEUTRAL, h.style || {});
       const d = G.sub(p, drag.pos);
@@ -1177,6 +1185,11 @@
         const pc = G.profileCoords(ring.station, q, t.side, !!ring.asymmetric);
         const arr = t.side > 0 ? s.pts : (s.ptsPort || (s.ptsPort = G.clone(s.pts)));
         arr[t.i] = pc;
+      } else if (ITEM.has(t.kind) && g && g.mode !== "translate") { // turned or scaled, about the gizmo
+        const was = new Map(G.itemsOf(h0).map((x) => [x.id, x])), at = drag.pose, own = G.itemsOf(h).filter((x) => drag.ids.has(x.id) && was.has(x.id));
+        const R = G.matMul(g.R, G.matT(at.R)); let k = g.k.map((v, i) => v / (at.k[i] || 1));
+        if (own.length > 1) { const f = k.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a), 1); k = [f, f, f]; } // several keep their shapes: every handle scales them evenly
+        for (const x of own) { if (g.mode === "rotate") G.turnItem(h, x, was.get(x.id), R, at.p); else G.stretchItem(h, x, was.get(x.id), k, at.R, at.p, h0.engines); }
       } else if (ITEM.has(t.kind)) { // everything selected, with whatever is grouped with it
         const ds = [Math.round(d[0] / (st.length || 1)), Math.round(d[1] / (st.beam || 1)), Math.round(d[2] / (st.height || 1))], was = new Map(G.itemsOf(h0).map((x) => [x.id, x]));
         for (const x of G.itemsOf(h)) if (drag.ids.has(x.id) && was.has(x.id)) G.moveItem(x, was.get(x.id), ds);
@@ -1346,7 +1359,7 @@
       <li><b>Engines</b>: one or more, at the stern of the hull or of a body: EngineSocket, EngineSocket_02 ...</li>
       <li><b>Export</b> (Ctrl+E): one GLB holding everything, or straight into a Ship Designer project.</li></ol>
       <h4>Units</h4><p>Metres everywhere, here and in the Ship Designer: X forward, Y right (starboard), Z up; rotators in degrees. The files keep the game's own cm (1 m = 100). <i>Scale…</i> at the top of the panel makes the whole ship bigger or smaller, the same in every direction; <i>Dimensions</i> shows length, beam and height beside it, and <i>Compare</i> puts a Star Citizen ship's box next to it. The smallest ships are about 100 m long.</p>
-      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl</kbd>+click add a part or body to the selection, or take it away · <kbd>Shift</kbd>+click select a run in a list · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+G</kbd> bundle the selection into a prefab · <kbd>Del</kbd> delete it · <kbd>Ctrl+D</kbd> duplicate it, or the hull with no part or body selected · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
+      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl</kbd>+click add a part or body to the selection, or take it away · <kbd>Shift</kbd>+click select a run in a list · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+G</kbd> bundle the selection into a prefab · <kbd>Del</kbd> delete it · <kbd>Ctrl+D</kbd> duplicate it, or the hull with no part or body selected · <kbd>W</kbd> move, <kbd>E</kbd> rotate (<kbd>Shift</kbd> during the drag: snap off, or on), <kbd>R</kbd> scale with the gizmo · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
       <div class="btns"><button data-close class="primary">Close</button></div></div>`);
   }
 
@@ -1370,6 +1383,7 @@
       else if (k === "escape") { if (modalOpen) closeModal(); else if (S.placeMode) setPlaceMode(null); else if (S.pinMode) setPinMode(false); else if (!typing) { S.sel = {}; renderEditor(); drawView(); } }
       else if (typing || e.ctrlKey || e.altKey || modalOpen) return;
       else if (k === "delete") removePicked();
+      else if (k === "w" || k === "e" || k === "r") setGizmo({ w: "move", e: "rotate", r: "scale" }[k]);
       else if (k === "h") { const t = $("#heatToggle"); t.checked = !t.checked; t.onchange({ target: t }); }
       else if (k === "f") S.viewer.view("persp");
       else if (k >= "1" && k <= "6") S.viewer.view(["persp", "top", "side", "front", "aft", "under"][+k - 1]);
