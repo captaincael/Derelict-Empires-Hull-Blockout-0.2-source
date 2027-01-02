@@ -19,6 +19,7 @@
     soft: { on: false, radius: 3000 },    // soft selection when dragging a station (cm)
     refCache: new Map(),                  // reference path -> parsed OBJ
     library: [],                          // the user's pieces (plus the starter pieces)
+    folders: [], shut: [],                // the library's folders ({ id, name }; a piece's folder is an id), and the ids of the closed ones
     var: { count: 6, range: 0.25, seed: 1, parts: false, locks: {} },
     gen: { class: "Frigate", archetype: "any", length: 0, detail: 0.5, weapons: true, tidy: true, count: 6, seed: 1 },
     pieceScale: 1,                        // a library piece's size when placed
@@ -53,8 +54,8 @@
 
   // ------------------------------------------------------------------ rebuild
   let heatTimer = null;
-  function buildHull(h) {
-    try { return G.build(h, S.P.settings); } catch (e) { console.error(e); return { error: e.message, faces: [], tris: [], hardpoints: [], problems: [{ msg: "Build failed: " + e.message }], sockets: [], engines: [], engineBoxes: [] }; }
+  function buildHull(h, held) {
+    try { return G.build(h, S.P.settings, held); } catch (e) { console.error(e); return { error: e.message, faces: [], tris: [], hardpoints: [], problems: [{ msg: "Build failed: " + e.message }], sockets: [], engines: [], engineBoxes: [] }; }
   }
   function rebuild(keepEditor) {
     // Only the hulls that changed are built again (a capital ship's solve takes a second or more).
@@ -77,7 +78,7 @@
     if (S.heat) { clearTimeout(heatTimer); heatTimer = setTimeout(computeHeat, 60); }
   }
   // Rebuild the current hull only and redraw the mesh (live previews: sliders, drags).
-  function quickRebuild() { const h = hull(); S.builds.set(h.id, buildHull(h)); quickDraw(); renderStatus(); }
+  function quickRebuild() { const h = hull(); S.buildKeys.delete(h.id); S.builds.set(h.id, buildHull(h)); quickDraw(); renderStatus(); }
   function heatArc() {
     const h = hull(); if (!h) return null;
     if (S.sel.kind === "arc") return h.arcs.find((a) => a.id === S.sel.id);
@@ -93,7 +94,8 @@
   }
   function viewCtx() {
     const h = hull();
-    return { target: S.target, refTris: refTrisOf(h), stationsOn: S.tab === "hull" || S.sel.kind === "station" || S.sel.kind === "stpt" };
+    const edits = S.tab === "symmetry", pl = edits && h ? thePlane(h) : null;
+    return { target: S.target, planes: edits, plane: pl && pl.id, planeEdit: !!pl && !picked().length, refTris: refTrisOf(h), stationsOn: S.tab === "hull" || S.sel.kind === "station" || S.sel.kind === "stpt" };
   }
   function drawView() { if (S.viewer) { S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), selShown(), S.heat ? S.heatPts : null); } }
 
@@ -128,7 +130,7 @@
   }
   function selectAll() { // of the tab's kind, else both; not what's on a hidden or locked layer
     const h = hull(), o = S.viewer ? S.viewer.opts : { hidden: {}, locked: {} }, all = S.tab === "parts" ? h.parts : S.tab === "bodies" ? h.bodies : G.itemsOf(h);
-    if (S.tab !== "bodies") S.tab = "parts";
+    if (S.tab !== "bodies" && S.tab !== "symmetry") S.tab = "parts";
     pickItems(asSel(all.filter((x) => !o.hidden[x.layer] && !o.locked[x.layer]))); reselect();
   }
   function removePicked() { const ids = pickedIds(); if (ids.length) edit(() => { G.removeItems(hull(), ids); S.sel = {}; }); }
@@ -143,11 +145,12 @@
     return `<div class="derived" id="selBox"><h4>Selected: ${say}</h4><div class="row"><button class="primary" id="sBundle" title="Ctrl+G">Make prefab…</button><button id="sDup" title="Ctrl+D">Duplicate</button><button id="sGroup" title="So they move together from now on">Group</button>${grouped ? `<button id="sUngroup">Ungroup</button>` : ""}<button id="sDel" class="danger" title="Del">Delete</button></div><div class="note">Move (W), rotate (E) or scale (R) them together in the view. Esc lets go.</div></div>`;
   }
   // Your prefabs, to place from the Parts and Bodies tabs (they're the library's own pieces).
-  const prefabRow = () => `<div class="prefabs"><h4><span>Prefabs</span><button class="mini" id="pfNew" title="Bundle the selection (Ctrl+G)" ${picked().length ? "" : "disabled"}>From selection…</button></h4>${S.library.length ? `<div class="addrow">${S.library.map((p) => `<button data-place="${p.id}" class="${S.placeMode === p.id ? "on" : ""}" title="Then click the hull where it goes">+ ${esc(p.name)}</button>`).join("")}</div>` : `<div class="hint">Ctrl+click parts and bodies, in the view or the lists, then Ctrl+G bundles them to place on any hull.</div>`}</div>`;
+  const prefabRow = () => `<div class="prefabs"><h4><span>Prefabs</span><button class="mini" id="pfNew" title="Bundle the selection (Ctrl+G)" ${picked().length ? "" : "disabled"}>From selection…</button></h4>${S.library.length ? shelves().filter((f) => f.pieces.length).map((f) => `${f.id ? foldButton(f) : ""}${isShut(f.id) ? "" : `<div class="addrow">${f.pieces.map((p) => `<button data-place="${p.id}" class="${S.placeMode === p.id ? "on" : ""}" title="Then click the hull where it goes">+ ${esc(p.name)}</button>`).join("")}</div>`}`).join("") : `<div class="hint">Ctrl+click parts and bodies, in the view or the lists, then Ctrl+G bundles them to place on any hull.</div>`}</div>`;
   function bindSel(root) {
     const on = (id, fn) => { const el = $(id, root); if (el) el.onclick = fn; };
     on("#sBundle", bundle); on("#pfNew", bundle); on("#sDup", duplicatePicked); on("#sDel", removePicked);
     on("#sGroup", () => setGroup(newGroupName("Group"))); on("#sUngroup", () => setGroup("")); on("#selGroup", () => { pickItems(asSel(G.withMates(hull(), pickedIds()))); reselect(); });
+    bindFolds(root);
     root.querySelectorAll("[data-place]").forEach((b) => b.onclick = () => setPlaceMode(S.placeMode === b.dataset.place ? null : b.dataset.place));
   }
   function bundle() {
@@ -202,7 +205,7 @@
   function duplicateHull() { edit(() => { const c = G.duplicateHull(S.P, hull()); S.P.hulls.splice(S.P.hulls.indexOf(hull()) + 1, 0, c); S.hullId = c.id; S.sel = {}; S.target = null; }); }
 
   // ------------------------------------------------------------------ editor
-  const TABS = [["hull", "Hull"], ["shape", "Shape"], ["bodies", "Bodies"], ["parts", "Parts"], ["library", "Library"], ["reference", "Reference"], ["arcs", "Arcs"], ["engines", "Engines"], ["hardpoints", "Hardpoints"], ["settings", "Settings"]];
+  const TABS = [["hull", "Hull"], ["shape", "Shape"], ["bodies", "Bodies"], ["parts", "Parts"], ["symmetry", "Symmetry"], ["library", "Library"], ["reference", "Reference"], ["arcs", "Arcs"], ["engines", "Engines"], ["hardpoints", "Hardpoints"], ["settings", "Settings"]];
   function renderEditor() {
     const h = hull(), el = $("#editor");
     if (!h) { el.innerHTML = ""; return; }
@@ -217,7 +220,7 @@
     $("#hullName").onchange = (e) => edit(() => { h.name = e.target.value.trim() || h.name; });
     $("#scaleBtn").onclick = scaleDialog;
     el.querySelectorAll("[data-tab]").forEach((t) => t.onclick = () => { S.tab = t.dataset.tab; renderEditor(); drawView(); });
-    ({ hull: tabHull, shape: tabShape, bodies: tabBodies, parts: tabParts, library: tabLibrary, reference: tabReference, arcs: tabArcs, engines: tabEngines, hardpoints: tabHardpoints, settings: tabSettings })[S.tab](h, $("#ebody"), b);
+    ({ hull: tabHull, shape: tabShape, bodies: tabBodies, parts: tabParts, symmetry: tabSymmetry, library: tabLibrary, reference: tabReference, arcs: tabArcs, engines: tabEngines, hardpoints: tabHardpoints, settings: tabSettings })[S.tab](h, $("#ebody"), b);
   }
   // Uniform scale: type any one of length, beam, height or the factor and the rest follow; or take a reference ship's
   // length. This hull or every hull in the project by the same factor, with or without the project's socket sizes.
@@ -297,7 +300,7 @@
   function tabHull(h, root) {
     const o = owner(), isBody = o !== h;
     if (!isBody && h.base && h.base.mesh) return tabModelHull(h, root);
-    const asym = o.symmetric === false;
+    const asym = isBody || G.hullFree(h); // may the sides differ? (a body's always)
     const st = o.stations;
     const selSt = S.sel.kind === "station" && st.find((s) => s.id === S.sel.id) || (S.sel.kind === "stpt" && st.find((s) => s.id === S.sel.id));
     mount(root, [
@@ -305,7 +308,7 @@
       group(isBody ? `Body ${o.name}` : "Hull"),
       isBody ? "" : field("Class", h, "class", "select", { options: G.CLASSES, rerender: true, hint: "Sets the triangle target (Settings)" }),
       field("Sides", o, "sides", "select", { options: [4, 6, 8, 10, 12, 16].map((n) => [n, n + " (every station)"]), numeric: true, hint: "Points round every station's profile. A custom profile keeps its points only at the count it was drawn with.", rerender: true }),
-      field("Symmetric", o, "symmetric", "check", { rerender: true, hint: "Off: each station may move sideways (Y) and have its own port profile; hardpoints aren't paired" }),
+      isBody ? "" : { html: `<div class="f" title="Where the sides may differ, each station can move sideways (Y) and have a port profile of its own"><label>Port and starboard</label><span>${asym ? "May differ" : "The same"} <button class="link" id="hullSym">Symmetry…</button></span></div>`, bind: (r) => { r.querySelector("#hullSym").onclick = toSymmetry; } },
       field("Follow spine", o, "followSpine", "check", { rerender: true, hint: "Pitch every section square to the keel (the line between its neighbours), so a curved or hooked keel lofts cleanly" }),
       isBody ? "" : `<div class="f" title="Loft the main hull from stations, or use a model made in Blender"><label>Built from</label><span><b>Stations</b> <button class="mini" id="useModel">Use a model…</button>${h.lastBase && G.meshOf(h, h.lastBase.mesh) ? ` <button class="mini" id="backModel" title="Use the model this hull was built from before">Back to the model</button>` : ""}</span></div>`,
       `<div class="hint">Stations are cross-sections along the spine, lofted in list order, bow first (X forward, metres). Pitch tilts a section (+ leans its top aft, - forward), so a prow can hook down past vertical. A station with zero width and height is a point.</div>`,
@@ -387,18 +390,18 @@
     const K = Math.max(4, Math.round(h.sides / 2) * 2);
     const st = h.style || G.STYLE_NEUTRAL;
     const eff = G.effectiveStations(h)[h.stations.indexOf(s)];
-    const f = G.fitStation(rt, eff.x, K, { profile: true, symmetric: h.symmetric !== false });
+    const f = G.fitStation(rt, eff.x, K, { profile: true, symmetric: !G.hullFree(h) });
     if (!f) return toast("The reference doesn't reach this station's X.", true);
     edit(() => {
       // into the designer's space (undo the style's scales and keel shift)
       s.w = Math.round(f.w / (st.beam || 1)); s.h = Math.round(f.h / (st.height || 1));
-      s.z = Math.round((f.z - G.keelShift(h, s.x)) / (st.height || 1)); if (h.symmetric === false) s.y = Math.round(f.y / (st.beam || 1));
+      s.z = Math.round((f.z - G.keelShift(h, s.x)) / (st.height || 1)); if (G.hullFree(h)) s.y = Math.round(f.y / (st.beam || 1));
       s.top = 1; s.bottom = 1; s.shape = "custom"; s.pts = f.pts; if (f.ptsPort) s.ptsPort = f.ptsPort;
     });
   }
   // The selected station's profile: its outline, the reference cut at its X (grey), and draggable points (custom).
   function profileEditor(o, s, root, rt) {
-    const W = 260, pad = 26, K = Math.max(4, Math.round(o.sides / 2) * 2), asym = o.symmetric === false;
+    const W = 260, pad = 26, K = Math.max(4, Math.round(o.sides / 2) * 2), asym = o !== hull() || G.hullFree(o);
     const fullness = o === hull() ? (hull().style || {}).fullness || 0 : 0;
     const half = G.halfProfile(s, K, fullness), port = asym ? G.portHalf(s, K, fullness) : half;
     const sx = (y) => W / 2 + y * (W / 2 - pad), sy = (z) => W / 2 - z * (W / 2 - pad);
@@ -595,13 +598,94 @@
     };
   }
 
+  // --- Symmetry: the hull's planes, what's left out of them, and what can be done with the selection's twins
+  const thePlane = (h) => { const l = G.symmetryOf(h).planes; return l.find((p) => p.id === S.plane) || l[0] || null; };
+  const planeNames = (l) => l.map((p) => p.name).join(" and ");
+  const twinIds = (b) => new Set(((b && b.faces) || []).filter((f) => f.mirrored).map((f) => f.part || f.body).concat(((b && b.engineBoxes) || []).filter((e) => e.twin).map((e) => e.id)));
+  const symMark = (h, x, twins) => (twins.has(x.id) ? `<span title="Has a twin">⇔</span>` : G.activePlanes(h).some((p) => p.skip.includes(x.id)) ? `<span class="muted" title="Left out of the symmetry">one</span>` : "");
+  const toSymmetry = () => { S.tab = "symmetry"; renderEditor(); drawView(); };
+  // What the symmetry does with one thing, in words, for its own panel.
+  function symField(h, id, b) {
+    const on = G.activePlanes(h), in_ = G.planesFor(h, id), arc = h.arcs.find((a) => a.id === id);
+    const text = !on.length ? "Off for this hull" : !in_.length ? "Left out" : arc ? `Hardpoints paired across ${esc(planeNames(in_))}` : twinIds(b).has(id) ? `Twinned across ${esc(planeNames(in_))}` : "Its own mirror image";
+    return { html: `<div class="f" title="Everything follows the hull's planes (Symmetry tab)"><label>Symmetry</label><span>${text} <button class="link" data-tosym>Symmetry…</button></span></div>`, bind: (root) => { root.querySelector("[data-tosym]").onclick = toSymmetry; } };
+  }
+  function addPlane(h, preset) {
+    const b = build(), list = G.symmetryOf(h).planes; if (list.length >= G.MAX_PLANES) return toast(`A hull has ${G.MAX_PLANES} planes at most.`, true);
+    const pl = G.newPlane(preset); pl.name = uniq(list.map((p) => p.name), pl.name);
+    if (preset === "mid" && b && b.bounds) pl.offset = Math.round((b.bounds.min[0] + b.bounds.max[0]) / 2);
+    edit(() => { list.push(pl); S.plane = pl.id; S.sel = {}; });
+  }
+  function toggleSymmetry() { if (!hull()) return; const sy = G.symmetryOf(hull()); edit(() => { sy.on = sy.on === false; }); toast(sy.on ? "Symmetry on." : "Symmetry off: nothing has a twin."); }
+  function tabSymmetry(h, root, b) {
+    const sy = G.symmetryOf(h), pl = thePlane(h), model = !!G.baseOf(h);
+    const things = new Map([...h.parts.map((x) => [x.id, [x.name, "part"]]), ...h.bodies.map((x) => [x.id, [x.name, "body"]]), ...h.engines.map((x) => [x.id, [x.name, "engine"]]), ...h.arcs.map((x) => [x.id, [x.name, "arc"]]), ...h.pins.map((x) => [x.id, [`Pin: ${(h.arcs.find((a) => a.id === x.arcId) || {}).name || "?"}`, "pin"]])]);
+    if (!model) things.set(G.HULL_ID, ["Main hull's sections", "hull"]);
+    const items = pickedIds(), ids = items.length ? items : ["arc", "engine"].includes(S.sel.kind) && things.has(S.sel.id) ? [S.sel.id] : [];
+    const cross = G.straddling(h, (b && b.faces) || []);
+    mount(root, [
+      group("Symmetry", `<label class="muted" title="M"><input type="checkbox" id="syOn" ${sy.on !== false ? "checked" : ""}> On</label>`),
+      `<div class="hint">Everything on the hull follows its planes: parts, bodies, engines and hardpoints off a plane get a twin on the other side, and the main hull's sections are the same both sides of the centreline. What is already its own mirror image stays single. Planes combine: two give four of a thing.</div>
+      <table class="tbl"><tr><th class="c">On</th><th>Plane</th><th>Faces (yaw, pitch)</th><th>Offset (m)</th><th class="c">Left out</th></tr>${sy.planes.map((p) => `<tr data-plane="${p.id}" class="${pl === p ? "on" : ""}"><td class="c"><input type="checkbox" data-pon="${p.id}" ${p.on !== false ? "checked" : ""}></td><td>${esc(p.name)}</td><td class="muted">${fmt(p.yaw)}°, ${fmt(p.pitch)}°</td><td class="muted">${m(p.offset)}</td><td class="c">${p.skip.filter((id) => things.has(id)).length || ""}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No planes: nothing is mirrored.</td></tr>`}</table>
+      <div class="addrow">${Object.entries(G.PLANE_PRESETS).map(([k, p]) => `<button data-addpl="${k}" ${sy.planes.length >= G.MAX_PLANES ? "disabled" : ""}>+ ${p.name}</button>`).join("")}</div>`,
+      cross.length ? `<div class="note" style="color:#f3d27a">⚠ Lying across a plane, so running into ${cross.length > 1 ? "their own twins" : "its own twin"}: ${esc(cross.slice(0, 8).join(", "))}${cross.length > 8 ? ` and ${cross.length - 8} more` : ""}. Move them onto the plane, off it, or leave them out.</div>` : "",
+      `<label class="hint" style="display:block"><input type="checkbox" id="sySnap" ${sy.snap !== false ? "checked" : ""}> Parts and bodies dragged near a plane snap onto it</label>`,
+    ]);
+    $("#syOn", root).onchange = toggleSymmetry;
+    $("#sySnap", root).onchange = (e) => edit(() => { sy.snap = e.target.checked; }, { keepEditor: true });
+    root.querySelectorAll("[data-plane]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("input")) return; S.plane = tr.dataset.plane; S.sel = {}; renderEditor(); drawView(); });
+    root.querySelectorAll("[data-pon]").forEach((c) => c.onchange = () => edit(() => { sy.planes.find((p) => p.id === c.dataset.pon).on = c.checked; }));
+    root.querySelectorAll("[data-addpl]").forEach((x) => x.onclick = () => addPlane(h, x.dataset.addpl));
+    // --- the selection
+    if (ids.length) {
+      const parts = items.length > 0, say = ids.length === 1 ? things.get(ids[0])[0] : `${ids.length} selected`;
+      root.insertAdjacentHTML("beforeend", `<div class="derived" id="sySel"><h4>${esc(say)}</h4>
+        ${sy.planes.map((p) => { const n = ids.filter((id) => !p.skip.includes(id)).length; return `<div class="r"><span>${esc(p.name)}</span><b>${n === ids.length ? "follows it" : n ? `${n} of ${ids.length} follow it` : "left out"} <button class="mini" data-follow="${p.id}" data-to="${n ? "" : "1"}">${n ? "Leave out" : "Put back"}</button></b></div>`; }).join("")}
+        <div class="row" style="margin-top:6px"><button id="syReal" title="The twins become things of their own, to change one side without the other">Make twins real</button>${parts && pl ? `<button id="syFlip" title="Move to the other side of the plane">Flip across ${esc(pl.name)}</button><button id="syOnto" title="Move square onto the plane">Move onto ${esc(pl.name)}</button>` : ""}</div></div>`);
+      root.querySelectorAll("[data-follow]").forEach((x) => x.onclick = () => edit(() => G.setFollow(h, ids, !!x.dataset.to, x.dataset.follow)));
+      $("#syReal", root).onclick = () => {
+        const c = G.clone(h), had = JSON.stringify(c), r = G.makeReal(c, ids); // (tried on a copy first, so nothing to do is no edit)
+        if (JSON.stringify(c) === had) return toast(r.kept.length ? `An engine on a body or facing another way can't be made real by itself: ${r.kept.join(", ")}.` : "No twins to make real.", true);
+        edit(() => { const q = G.makeReal(h, ids); if (q.made.length) pickItems(asSel(q.made)); });
+        toast("Both sides are their own now." + (r.kept.length ? ` Not ${r.kept.join(", ")}.` : ""));
+      };
+      if (parts && pl) {
+        $("#syFlip", root).onclick = () => edit(() => { const got = new Set(G.flipItems(h, ids, pl)); pickItems(asSel(G.itemsOf(h).filter((x) => got.has(x.id)))); });
+        $("#syOnto", root).onclick = () => edit(() => G.ontoPlane(h, ids, pl));
+      }
+    }
+    if (!pl) return;
+    // --- the plane
+    const out = pl.skip.filter((id) => things.has(id));
+    mount(root, [
+      group(pl.name, `<button class="mini danger" id="plDel">Delete</button>`),
+      field("Name", pl, "name", "text", { rerender: true }),
+      field("Yaw (°)", pl, "yaw", "number", { step: 5, min: -180, max: 180, rerender: true, hint: "Which way the plane faces, about Z: 90 (starboard) is the centreline, 0 (forward) fore / aft" }),
+      field("Pitch (°)", pl, "pitch", "number", { step: 5, min: -90, max: 90, rerender: true, hint: "How far it faces up: 90 mirrors top and bottom" }),
+      field("Offset (m)", pl, "offset", "number", { m: true, rerender: true, hint: "How far along its facing the plane stands from the hull's origin" }),
+      `<div class="row"><button id="plMid" title="Move the plane to the middle of the hull as built">To the hull's middle</button><button id="plPairs" title="Parts and bodies left out of this plane that mirror each other: keep one of each pair, and let it follow the plane">Join matching pairs</button></div>
+      <div class="hint">With nothing selected, drag the plane in the view: Move (W) slides it, Rotate (E) turns it. Only the centreline shapes the main hull's sections; the other planes mirror what's on the hull, and a hardpoint's twin goes to the nearest face there.</div>`,
+      group("Left out of it", out.length > 1 ? `<button class="mini" id="plAll">Put all back</button>` : ""),
+      `<div class="chips">${out.map((id) => `<span class="chip"><button data-pick="${id}" title="Select">${esc(things.get(id)[0])}</button><button data-back="${id}" title="Put back under the symmetry">✕</button></span>`).join("") || `<span class="muted">Nothing.</span>`}</div>`,
+      G.isCentre(pl) && !model && !pl.skip.includes(G.HULL_ID) ? `<div class="row" style="margin-top:8px"><button id="plHull" title="Stations may then move sideways (Y) and have a port profile of their own">Let the main hull's sides differ</button></div>` : "",
+    ]);
+    $("#plDel", root).onclick = () => edit(() => { sy.planes = sy.planes.filter((p) => p !== pl); S.plane = null; });
+    $("#plMid", root).onclick = () => b && b.bounds && edit(() => { pl.offset = Math.round(G.dot(G.planeNormal(pl), G.mul(G.add(b.bounds.min, b.bounds.max), 0.5))) + 0; });
+    $("#plPairs", root).onclick = () => { const n = G.pairUp(G.clone(h), pl.id).length; if (!n) return toast("No matching pairs among what's left out of this plane."); edit(() => { G.pairUp(h, pl.id); S.sel = {}; }); toast(`Joined ${n} pair${n === 1 ? "" : "s"}.`); };
+    const all = $("#plAll", root); if (all) all.onclick = () => edit(() => { pl.skip = []; });
+    const ph = $("#plHull", root); if (ph) ph.onclick = () => edit(() => G.setFollow(h, [G.HULL_ID], false, pl.id));
+    root.querySelectorAll("[data-back]").forEach((x) => x.onclick = () => edit(() => G.setFollow(h, [x.dataset.back], true, pl.id)));
+    root.querySelectorAll("[data-pick]").forEach((x) => x.onclick = () => { const k = things.get(x.dataset.pick)[1]; if (["part", "body", "arc", "engine"].includes(k)) { S.sel = { kind: k, id: x.dataset.pick }; renderEditor(); drawView(); } });
+  }
+
   // --- Bodies: pods, booms, prongs, nacelles (their own lofts)
-  function tabBodies(h, root) {
+  function tabBodies(h, root, b0) {
+    const twins = twinIds(b0);
     const sels = new Set(pickedIds()), mates = new Set(G.withMates(h, [...sels]).map((x) => x.id)), bd = sels.size === 1 && S.sel.kind === "body" && h.bodies.find((x) => sels.has(x.id));
     root.insertAdjacentHTML("beforeend", `${selBox()}${group("Bodies")}
-      <div class="hint">Lofted bodies beside the main hull, each with its own stations: split prows, twin booms, side pods, nacelles. Place, rotate and mirror them like parts; edit their stations in the Hull tab.</div>
+      <div class="hint">Lofted bodies beside the main hull, each with its own stations: split prows, twin booms, side pods, nacelles. Place and rotate them like parts; edit their stations in the Hull tab.</div>
       <div class="addrow">${[["pod", "Pod"], ["boom", "Boom"], ["prong", "Prong"], ["nacelle", "Nacelle"]].map(([k, l]) => `<button data-addb="${k}">+ ${l}</button>`).join("")}</div>${prefabRow()}
-      <table class="tbl"><tr><th>Name</th><th>Stations</th><th>Position (m)</th><th class="c">Mirror</th></tr>${h.bodies.map((x) => `<tr data-body="${x.id}" class="${sels.has(x.id) ? "on" : mates.has(x.id) ? "mate" : ""}"><td>${esc(x.name)}</td><td>${x.stations.length}</td><td class="muted">${vec3m(x.pos)}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bodies.</td></tr>`}</table>`);
+      <table class="tbl"><tr><th>Name</th><th>Stations</th><th>Position (m)</th><th class="c">Sym</th></tr>${h.bodies.map((x) => `<tr data-body="${x.id}" class="${sels.has(x.id) ? "on" : mates.has(x.id) ? "mate" : ""}"><td>${esc(x.name)}</td><td>${x.stations.length}</td><td class="muted">${vec3m(x.pos)}</td><td class="c">${symMark(h, x, twins)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bodies.</td></tr>`}</table>`);
     root.querySelectorAll("[data-addb]").forEach((b) => b.onclick = () => edit(() => {
       const kind = b.dataset.addb;
       const k = G.templateScale(h), front = Math.max(...h.stations.map((s) => s.x)) / k;
@@ -619,11 +703,11 @@
       field("Group", bd, "group", "text", { rerender: true, hint: "Parts and bodies with the same group move together in the view" }),
       vecField("Position (m)", bd, "pos", { m: true, hint: "Where the body's origin (station X 0) sits, metres. Drag the gizmo in the view too." }),
       vecField("Rotation", bd, "rot", { keys: ["Pitch", "Yaw", "Roll"], step: 5, hint: "Degrees, about the body's origin" }),
-      field("Mirror", bd, "mirror", "check", { hint: "Also build it on the other side (it must be off the centreline)" }),
+      symField(h, bd.id, b0),
       field("Sides", bd, "sides", "select", { options: [4, 6, 8, 10, 12, 16], numeric: true, rerender: true }),
     ]);
     $("#bStations", root).onclick = () => { S.target = bd.id; S.tab = "hull"; S.sel = {}; renderEditor(); drawView(); };
-    $("#bDup", root).onclick = () => edit(() => { const c = G.clone(bd); c.id = G.newId("bd"); c.name = uniq(h.bodies.map((x) => x.name), bd.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - Math.round(150 * G.templateScale(h)) }); for (const s of c.stations) s.id = G.newId("st"); h.bodies.push(c); S.sel = { kind: "body", id: c.id }; });
+    $("#bDup", root).onclick = () => edit(() => { const c = G.clone(bd); c.id = G.newId("bd"); G.inheritPlanes(h, bd.id, c.id); c.name = uniq(h.bodies.map((x) => x.name), bd.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - Math.round(150 * G.templateScale(h)) }); for (const s of c.stations) s.id = G.newId("st"); h.bodies.push(c); S.sel = { kind: "body", id: c.id }; });
     $("#bDel", root).onclick = removePicked;
     $("#bLib", root).onclick = bundle;
   }
@@ -631,12 +715,13 @@
 
   // --- Parts: blocks, fins, sponsons, wedges, cylinders, curved fins, struts, rings, plates; arrays, layers, groups
   const PART_ADD = [["block", "Superstructure"], ["box", "Box"], ["wedge", "Wedge"], ["plate", "Plate"], ["fin", "Fin"], ["curvedFin", "Curved fin"], ["sponson", "Sponson"], ["cylinder", "Cylinder"], ["strut", "Strut"], ["ring", "Ring / arch"]];
-  function tabParts(h, root) {
+  function tabParts(h, root, b0) {
+    const twins = twinIds(b0);
     const sels = new Set(pickedIds()), mates = new Set(G.withMates(h, [...sels]).map((x) => x.id)), p = sels.size === 1 && S.sel.kind === "part" && h.parts.find((x) => sels.has(x.id));
     root.insertAdjacentHTML("beforeend", `${selBox()}${group("Parts")}
       <div class="hint">Pieces on the hull, each a separate closed shell (no booleans); hardpoints can go on them. Parts in a group move together. Arrays repeat a part along a line, round the hull, or along its top or side.</div>
       <div class="addrow">${PART_ADD.map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join("")}<button id="addModel" title="Import a GLB or glTF (from Blender) as parts">+ Model…</button><button id="tidyParts" title="Sphere cast every part: merge parts that cut into each other, move floating ones onto the hull">Tidy…</button></div>${prefabRow()}
-      <table class="tbl"><tr><th>Name</th><th>Kind</th><th>Layer</th><th>Group</th><th class="c">×</th><th class="c">Mir</th></tr>${h.parts.map((x) => `<tr data-part="${x.id}" class="${sels.has(x.id) ? "on" : mates.has(x.id) ? "mate" : ""}"><td>${esc(x.name)}</td><td>${x.kind}</td><td class="muted">${esc(x.layer || "")}</td><td class="muted">${esc(x.group || "")}</td><td class="c">${x.array && x.array.count > 1 ? x.array.count : ""}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No parts.</td></tr>`}</table>`);
+      <table class="tbl"><tr><th>Name</th><th>Kind</th><th>Layer</th><th>Group</th><th class="c">×</th><th class="c">Sym</th></tr>${h.parts.map((x) => `<tr data-part="${x.id}" class="${sels.has(x.id) ? "on" : mates.has(x.id) ? "mate" : ""}"><td>${esc(x.name)}</td><td>${x.kind}</td><td class="muted">${esc(x.layer || "")}</td><td class="muted">${esc(x.group || "")}</td><td class="c">${x.array && x.array.count > 1 ? x.array.count : ""}</td><td class="c">${symMark(h, x, twins)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No parts.</td></tr>`}</table>`);
     root.querySelectorAll("[data-add]").forEach((bt) => bt.onclick = () => edit(() => {
       // the templates' numbers, brought to this hull's size (top: the hull's highest point, in those numbers)
       const k = G.templateScale(h), bb = build(), top = bb && bb.faces.length ? Math.max(...bb.faces.filter((f) => f.src === "hull").flatMap((f) => f.pts.map((q) => q[2]))) / k : 100;
@@ -670,7 +755,7 @@
       k === "ring" ? field("Arc (°)", p, "arc", "number", { step: 10, min: 10, max: 360, hint: "360 a full ring; less, an arch centred on the top" }) : "",
       ["cylinder", "curvedFin", "strut", "ring"].includes(k) ? field("Segments", p, "segments", "number", { step: 1, min: 3, max: 64 }) : "",
       k === "strut" ? "" : vecField("Rotation", p, "rot", { keys: ["Pitch", "Yaw", "Roll"], step: 5, hint: "Degrees, Unreal rotator about the part's centre" }),
-      field("Mirror", p, "mirror", "check", { hint: "Also build it on the other side (it must be off the centreline)" }),
+      symField(h, p.id, b0),
       boxy ? field("Conform to hull", p, "conform", "check", { hint: "Morph its underside onto the hull: each point of its bottom drops along the part's -Z until it meets the hull (and sinks in a little), and the top follows so it keeps its height" }) : "",
       k === "mesh" ? meshInfo(h, G.meshOf(h, p.mesh), "pm") : "",
       group("Array"),
@@ -683,7 +768,7 @@
     }
     $("#pGroup", root).onchange = (e) => edit(() => { p.group = e.target.value.trim(); }, { keepEditor: true });
     root.querySelector("#delPart").onclick = removePicked;
-    root.querySelector("#dupPart").onclick = () => edit(() => { const c = G.clone(p); c.id = G.newId("pt"); c.name = uniq(h.parts.map((x) => x.name), p.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - Math.round(100 * G.templateScale(h)) }); h.parts.push(c); S.sel = { kind: "part", id: c.id }; });
+    root.querySelector("#dupPart").onclick = () => edit(() => { const c = G.clone(p); c.id = G.newId("pt"); G.inheritPlanes(h, p.id, c.id); c.name = uniq(h.parts.map((x) => x.name), p.name); c.pos = Object.assign({}, c.pos, { X: c.pos.X - Math.round(100 * G.templateScale(h)) }); h.parts.push(c); S.sel = { kind: "part", id: c.id }; });
     root.querySelector("#libPart").onclick = bundle;
     bindArray(root, h, p);
   }
@@ -728,20 +813,73 @@
 
   // --- Library: pieces to drop onto any hull
   function allPieces() { return G.starterPieces().map((p) => Object.assign(p, { starter: true, id: "starter-" + G.safeName(p.name) })).concat(S.library); }
+  // A library piece on its own, built as it would be placed (a set about the centreline with both its sides).
+  function pieceBuild(p) {
+    const on = (piece) => { const h = Object.assign(G.newHull("piece"), { stations: [], bodies: [], parts: [], arcs: [], pins: [], engines: [] }); G.placePiece(h, piece, [0, 0, 0], [0, 0, 1]); return G.build(h, S.P.settings); };
+    const b = on(p); if (b.tris.length) return b;
+    const c = G.clone(p); for (const x of c.parts) delete x.array; // (a run along a hull has nothing to lie on here: show one of it)
+    return on(c);
+  }
+  const pieceArt = new Map(); // piece id -> { img, big, size }: a piece's shape never changes, only its name
+  function artOf(p, big) {
+    let a = pieceArt.get(p.id); if (!a) pieceArt.set(p.id, a = {});
+    const k = big ? "big" : "img";
+    if (a[k] === undefined && S.viewer) {
+      try { const b = pieceBuild(p); a.size = b.tris.length ? U.sizeOf(b.bounds.min, b.bounds.max) : null; a[k] = b.tris.length ? S.viewer.thumbnail(null, b, ...(big ? [880, 360] : [192, 128]), true) : ""; }
+      catch (e) { console.warn("No picture of " + p.name, e); a[k] = ""; }
+    }
+    return a;
+  }
+  // Pictures still to be made are filled in one a frame, so a long library opens at once.
+  function fillArt(root, pieces) {
+    const todo = [...root.querySelectorAll("img[data-art]:not([src])")];
+    const next = () => { const im = todo.shift(); if (!im || !im.isConnected) return; const p = pieces.find((x) => x.id === im.dataset.art), a = p && artOf(p); if (a && a.img) im.src = a.img; requestAnimationFrame(next); };
+    if (todo.length) requestAnimationFrame(next);
+  }
+  // --- its folders
+  const STARTERS = "starters";
+  const isShut = (id) => !!id && S.shut.includes(id);
+  const folderOf = (p) => (S.folders.some((f) => f.id === p.folder) ? p.folder : "");
+  // Your pieces by folder, then those in none (id "").
+  const shelves = () => [...S.folders, { id: "", name: "Not in a folder" }].map((f) => ({ id: f.id, name: f.name, pieces: S.library.filter((p) => folderOf(p) === f.id) }));
+  const foldButton = (f) => `<button class="fold" data-fold="${f.id}" title="${isShut(f.id) ? "Open" : "Close"}"><span>${isShut(f.id) ? "▸" : "▾"}</span> ${esc(f.name)} <span class="muted">${f.pieces.length}</span></button>`;
+  function bindFolds(root) { root.querySelectorAll("[data-fold]").forEach((b) => b.onclick = () => { const id = b.dataset.fold; S.shut = isShut(id) ? S.shut.filter((x) => x !== id) : S.shut.concat(id); saveLibrary(); renderEditor(); }); }
+  function newFolder(then) {
+    nameDialog("<h3>New folder</h3>", uniq(S.folders.map((f) => f.name), "Folder"), "Make folder", (v) => { const f = { id: G.newId("fd"), name: uniq(S.folders.map((x) => x.name), v) }; S.folders.push(f); if (then) then(f.id); saveLibrary(); renderEditor(); });
+  }
+  function movePiece(id, folder) { const p = S.library.find((x) => x.id === id); if (!p || folderOf(p) === folder) return; if (folder) p.folder = folder; else delete p.folder; saveLibrary(); renderEditor(); }
+  const folderOptions = (at) => `<option value="">Not in a folder</option>${S.folders.map((f) => `<option value="${f.id}" ${f.id === at ? "selected" : ""}>${esc(f.name)}</option>`).join("")}`;
   function tabLibrary(h, root) {
     const pieces = allPieces();
     const sel = S.sel.kind === "piece" && pieces.find((p) => p.id === S.sel.id);
-    root.insertAdjacentHTML("beforeend", `${group("Library")}
-      <div class="hint">Pieces you can drop onto any hull: pick one, then click the hull where it goes. It snaps to the surface and turns to face out of it; off the centreline it's mirrored (hold <kbd>Alt</kbd> while clicking to place one side only). Make your own prefabs from the Parts or Bodies tab: select parts and bodies, then <kbd>Ctrl+G</kbd>. A prefab made of mirrored and unmirrored things together goes on the centreline. Your pieces are kept for every project.</div>
-      <table class="tbl"><tr><th>Piece</th><th>Contents</th><th></th></tr>${pieces.map((p) => `<tr data-piece="${p.id}" class="${sel === p ? "on" : ""}"><td>${esc(p.name)}${p.starter ? ' <span class="pill">starter</span>' : ""}</td><td class="muted">${p.parts.length} part${p.parts.length === 1 ? "" : "s"}${p.bodies.length ? `, ${p.bodies.length} bod${p.bodies.length === 1 ? "y" : "ies"}` : ""}${(p.meshes || []).length ? `, ${p.meshes.length} model${p.meshes.length === 1 ? "" : "s"}` : ""}</td><td class="c">${p.starter ? "" : `<button class="mini" data-pren="${p.id}" title="Rename">✎</button> <button class="mini danger" data-pdel="${p.id}" title="Delete the prefab. Copies already placed stay">✕</button>`}</td></tr>`).join("")}</table>
-      <div class="row" style="margin-top:8px"><label title="Starter pieces already suit this hull's size; your own go on at the size they were saved. This makes either bigger or smaller">Size × <input type="number" id="pieceScale" value="${S.pieceScale}" min="0.05" step="0.25" style="width:70px"></label><button id="placeBtn" class="${S.placeMode ? "on" : ""}" ${sel ? "" : "disabled"}>${S.placeMode ? "Click the hull… (Esc)" : "Place on the hull"}</button></div>`);
-    root.querySelectorAll("[data-piece]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("button")) return; S.sel = { kind: "piece", id: tr.dataset.piece }; renderEditor(); });
+    const row = (p) => `<tr data-piece="${p.id}" ${p.starter ? "" : `draggable="true" data-drop="${folderOf(p)}"`} class="${sel === p ? "on" : ""}"><td class="art"><img data-art="${p.id}" alt="" ${(pieceArt.get(p.id) || {}).img ? `src="${pieceArt.get(p.id).img}"` : ""}></td><td>${esc(p.name)}</td><td class="muted">${p.parts.length} part${p.parts.length === 1 ? "" : "s"}${p.bodies.length ? `, ${p.bodies.length} bod${p.bodies.length === 1 ? "y" : "ies"}` : ""}${(p.meshes || []).length ? `, ${p.meshes.length} model${p.meshes.length === 1 ? "" : "s"}` : ""}</td><td class="c">${p.starter ? "" : `<button class="mini" data-pren="${p.id}" title="Rename">✎</button> <button class="mini danger" data-pdel="${p.id}" title="Delete the prefab. Copies already placed stay">✕</button>`}</td></tr>`;
+    const starters = { id: STARTERS, name: "Starter pieces", pieces: pieces.filter((p) => p.starter) };
+    const shelf = (f) => `${f.id || S.folders.length ? `<tr class="foldrow" ${f.id === STARTERS ? "" : `data-drop="${f.id}"`}><td colspan="3">${f.id ? foldButton(f) : `<span class="muted">${esc(f.name)}</span>`}</td><td class="c">${f.id && f.id !== STARTERS ? `<button class="mini" data-fren="${f.id}" title="Rename the folder">✎</button> <button class="mini danger" data-fdel="${f.id}" title="Delete the folder. Its pieces stay, in no folder">✕</button>` : ""}</td></tr>` : ""}${isShut(f.id) ? "" : f.pieces.map(row).join("") || (f.id ? `<tr class="foldrow" data-drop="${f.id}"><td colspan="4" class="muted">Empty: drag pieces here.</td></tr>` : "")}`;
+    root.insertAdjacentHTML("beforeend", `${group("Library", `<button class="mini" id="foldNew">+ Folder</button>`)}
+      <div class="hint">Pieces you can drop onto any hull: pick one, then click the hull where it goes. It snaps to the surface and turns to face out of it; the hull's symmetry gives it its twin (hold <kbd>Alt</kbd> while clicking to place one side only). Make your own prefabs from the Parts or Bodies tab: select parts and bodies, then <kbd>Ctrl+G</kbd>. A prefab made of single things and twinned ones together goes on the centreline. Your pieces are kept for every project; drag them into folders to sort them.</div>
+      <table class="tbl lib"><tr><th></th><th>Piece</th><th>Contents</th><th></th></tr>${shelf(starters)}${shelves().map((f) => (f.id || f.pieces.length || S.folders.length ? shelf(f) : "")).join("")}</table>
+      <div class="placebar">${sel && artOf(sel, true).big ? `<div class="piecebig"><img src="${artOf(sel, true).big}" alt="${esc(sel.name)}"><div class="row"><b>${esc(sel.name)}</b><span class="muted" id="pieceSize" title="Length × beam × height, as it will be placed"></span></div>${sel.starter ? "" : `<div class="row"><label>Folder <select id="pieceFolder">${folderOptions(folderOf(sel))}<option value="+">New folder…</option></select></label></div>`}</div>` : ""}
+      <div class="row" style="margin-top:8px"><label title="Starter pieces already suit this hull's size; your own go on at the size they were saved. This makes either bigger or smaller">Size × <input type="number" id="pieceScale" value="${S.pieceScale}" min="0.05" step="0.25" style="width:70px"></label><button id="placeBtn" class="${S.placeMode ? "on" : ""}" ${sel ? "" : "disabled"}>${S.placeMode ? "Click the hull… (Esc)" : "Place on the hull"}</button></div></div>`);
+    root.querySelectorAll("[data-piece]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("button")) return; S.sel = { kind: "piece", id: tr.dataset.piece }; renderEditor(); const on = $("#editor tr[data-piece].on"), bar = $("#editor .placebar"); if (on && bar) $("#editor").scrollTop += Math.max(0, on.getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 4); }); // (not left under the picture)
+    const saySize = () => { const el = $("#pieceSize", root), z = sel && artOf(sel).size; if (el && z) el.textContent = U.sizeText(z.map((v) => v * S.pieceScale * (sel.starter ? G.templateScale(h) : 1))); };
+    saySize(); fillArt(root, pieces); bindFolds(root);
+    $("#foldNew", root).onclick = () => newFolder();
+    root.querySelectorAll("[data-fren]").forEach((b) => b.onclick = () => { const f = S.folders.find((x) => x.id === b.dataset.fren); nameDialog(`<h3>Rename ${esc(f.name)}</h3>`, f.name, "Rename", (v) => { f.name = uniq(S.folders.filter((x) => x !== f).map((x) => x.name), v); saveLibrary(); renderEditor(); }); });
+    root.querySelectorAll("[data-fdel]").forEach((b) => b.onclick = () => { const id = b.dataset.fdel, f = S.folders.find((x) => x.id === id), own = S.library.filter((p) => p.folder === id); for (const p of own) delete p.folder; S.folders = S.folders.filter((x) => x !== f); S.shut = S.shut.filter((x) => x !== id); saveLibrary(); renderEditor(); toast(`Deleted the folder ${f.name}.` + (own.length ? " Its pieces are still here, in no folder." : "")); });
+    const mv = $("#pieceFolder", root); if (mv) mv.onchange = () => { const go = (id) => { S.shut = S.shut.filter((x) => x !== id); movePiece(sel.id, id); }; if (mv.value === "+") { mv.value = folderOf(sel); newFolder(go); } else go(mv.value); };
+    // dragging a piece onto a folder, or onto any piece in it
+    let held = null; const mark = (id) => root.querySelectorAll("[data-drop]").forEach((tr) => tr.classList.toggle("drop", id !== null && tr.dataset.drop === id));
+    root.querySelectorAll("tr[draggable]").forEach((tr) => { tr.ondragstart = (e) => { held = tr.dataset.piece; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", held); }; tr.ondragend = () => { held = null; mark(null); }; });
+    root.querySelectorAll("[data-drop]").forEach((tr) => {
+      tr.ondragover = (e) => { if (!held) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; mark(tr.dataset.drop); };
+      tr.ondrop = (e) => { if (!held) return; e.preventDefault(); const id = held; held = null; mark(null); movePiece(id, tr.dataset.drop); };
+    });
     root.querySelectorAll("[data-pdel]").forEach((b) => b.onclick = () => { S.library = S.library.filter((p) => p.id !== b.dataset.pdel); saveLibrary(); renderEditor(); });
     root.querySelectorAll("[data-pren]").forEach((b) => b.onclick = () => {
       const p = S.library.find((x) => x.id === b.dataset.pren);
       nameDialog(`<h3>Rename ${esc(p.name)}</h3>`, p.name, "Rename", (v) => { p.name = v; saveLibrary(); renderEditor(); });
     });
-    $("#pieceScale", root).onchange = (e) => { S.pieceScale = +e.target.value > 0 ? +e.target.value : 1; e.target.value = S.pieceScale; };
+    $("#pieceScale", root).onchange = (e) => { S.pieceScale = +e.target.value > 0 ? +e.target.value : 1; e.target.value = S.pieceScale; saySize(); };
     $("#placeBtn", root).onclick = () => setPlaceMode(S.placeMode ? null : sel.id);
   }
   function setPlaceMode(id) { S.placeMode = id; S.viewer && S.viewer.setPlacing(!!id); vmsg(id ? "Click the hull where the piece goes (Alt: one side only). Esc to stop." : null); if (["library", "parts", "bodies"].includes(S.tab)) renderEditor(); }
@@ -749,12 +887,15 @@
   function savePieceDialog(h, own) {
     const np = own.filter((x) => !x.stations).length, nb = own.length - np, one = own.length === 1, g = own[0].group;
     const sameGroup = !one && g && own.every((x) => x.group === g), n = [np && `${np} part${np === 1 ? "" : "s"}`, nb && `${nb} bod${nb === 1 ? "y" : "ies"}`].filter(Boolean).join(", ");
-    nameDialog(`<h3>Make a prefab</h3><p class="muted">${n}${sameGroup ? ` (group ${esc(g)})` : ""}. Its origin is ${one ? "its" : "their"} bottom centre. It's kept in the Library for every project; place it on any hull from there or the Parts and Bodies tabs.</p>`, one ? own[0].name : g || "Prefab", "Make prefab", (v) => {
+    let into = S.folders.some((f) => f.id === S.lastFolder) ? S.lastFolder : ""; // (the folder the last one went into)
+    nameDialog(`<h3>Make a prefab</h3><p class="muted">${n}${sameGroup ? ` (group ${esc(g)})` : ""}. Its origin is ${one ? "its" : "their"} bottom centre. It's kept in the Library for every project; place it on any hull from there or the Parts and Bodies tabs.</p>${S.folders.length ? `<div class="f"><label for="pcFolder">Folder</label><select id="pcFolder">${folderOptions(into)}</select></div>` : ""}`, one ? own[0].name : g || "Prefab", "Make prefab", (v) => {
       const ids = own.map((x) => x.id), pc = G.bundlePiece(h, uniq(S.library.map((x) => x.name), v), ids);
+      if (into) pc.folder = into; S.lastFolder = into;
       S.library.push(pc); saveLibrary();
       if (!one && !sameGroup) { const name = newGroupName(pc.name); edit(() => { const q = new Set(ids); for (const x of G.itemsOf(h)) if (q.has(x.id)) x.group = name; }); } else renderEditor();
       toast(`Made ${pc.name}. It's in the Library.`);
     });
+    const fs = $("#pcFolder"); if (fs) fs.onchange = () => { into = fs.value; };
   }
   function nameDialog(html, was, okText, fn) {
     modal(`${html}<div class="f"><label for="pcName">Name</label><input type="text" id="pcName" value="${esc(was)}"></div>
@@ -762,8 +903,8 @@
     const go = () => { const v = $("#pcName").value.trim(); if (!v) return; closeModal(); fn(v); };
     $("#pcSave").onclick = go; $("#pcName").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; $("#pcName").select();
   }
-  async function loadLibrary() { try { const r = await window.native.libLoad(); S.library = (r && Array.isArray(r.pieces)) ? r.pieces : []; } catch (e) { S.library = []; } }
-  async function saveLibrary() { const r = await window.native.libSave({ format: "de-hull-blockout-library", version: 1, pieces: S.library }); if (r && r.error) toast("Couldn't save the library: " + r.error, true); }
+  async function loadLibrary() { try { const r = await window.native.libLoad(); S.library = (r && Array.isArray(r.pieces)) ? r.pieces.map(G.adoptPiece) : []; S.folders = r && Array.isArray(r.folders) ? r.folders : []; S.shut = r && Array.isArray(r.shut) ? r.shut : []; } catch (e) { S.library = []; } }
+  async function saveLibrary() { const r = await window.native.libSave({ format: "de-hull-blockout-library", version: 1, folders: S.folders, shut: S.shut, pieces: S.library }); if (r && r.error) toast("Couldn't save the library: " + r.error, true); }
 
   // --- Reference: an OBJ underlay to trace over and fit stations to
   function tabReference(h, root) {
@@ -805,7 +946,7 @@
     $("#fitAll", root).onclick = () => {
       const n = Math.max(2, Math.min(40, Math.round(+$("#fitN").value || 5))), prof = $("#fitProf").checked;
       const K = Math.max(4, Math.round(h.sides / 2) * 2);
-      const st = G.fitStations(rt, n, K, { profile: prof, symmetric: h.symmetric !== false });
+      const st = G.fitStations(rt, n, K, { profile: prof, symmetric: !G.hullFree(h) });
       if (st.length < 2) return toast("The reference didn't give two stations.", true);
       edit(() => { h.stations = st; h.style = Object.assign({}, G.STYLE_NEUTRAL); S.target = null; if (h.base) { h.lastBase = h.base; h.base = null; } });
       toast(`Fitted ${st.length} stations.`);
@@ -814,7 +955,7 @@
 
   // --- Imported models (GLB / glTF from Blender): as parts, as the main hull, or as a new hull
   const MODEL_FILTER = [{ name: "glTF model", extensions: ["glb", "gltf"] }];
-  const importOpts = () => Object.assign({ forward: "+X", units: "m", scale: 1, merge: false, layer: "Detail", mirror: false }, S.P.settings.importOpts || {});
+  const importOpts = () => Object.assign({ forward: "+X", units: "m", scale: 1, merge: false, layer: "Detail" }, S.P.settings.importOpts || {});
   // purpose: "parts" (mesh parts on this hull), "hull" (this hull's main hull), "newHull" (a new hull built on it).
   // file: a file already read (Open on a GLB that isn't ours), else one is picked.
   async function importDialog(purpose, file) {
@@ -835,12 +976,11 @@
       <div class="f"><label>Units</label><select id="imUnits"><option value="m" ${o.units === "m" ? "selected" : ""}>Metres (Blender's default: 1 unit = 1 m)</option><option value="cm" ${o.units === "cm" ? "selected" : ""}>Centimetres (1 unit = 1 cm)</option></select></div>
       <div class="f"><label>Scale</label><input type="number" id="imScale" value="${o.scale}" step="0.1" min="0.001"></div>
       ${asHull ? "" : `<div class="f"><label>Objects</label><select id="imMerge" ${objs.length > 1 ? "" : "disabled"}><option value="0" ${o.merge ? "" : "selected"}>Each its own part (grouped)</option><option value="1" ${o.merge ? "selected" : ""}>Merged into one part</option></select></div>
-      <div class="f"><label>Layer</label><select id="imLayer">${G.LAYERS.map((l) => `<option ${o.layer === l ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="f" title="Also build each part on the other side (for a model of one side only)"><label>Mirror</label><input type="checkbox" id="imMirror" ${o.mirror ? "checked" : ""}></div>`}
+      <div class="f"><label>Layer</label><select id="imLayer">${G.LAYERS.map((l) => `<option ${o.layer === l ? "selected" : ""}>${l}</option>`).join("")}</select></div>`}
       <div class="derived" id="imInfo"></div>
-      <div class="hint">${asHull ? "Every object in the file becomes one model hull, in place of the lofted stations (they're kept: switch back any time). Hardpoints are cut into its flat faces like any hull." : "Each part keeps the place it had in Blender and can be moved, rotated, stretched, mirrored and arrayed like any part; hardpoints can go on it."} The model is stored in the project; <i>Reload</i> on it reads the file again after you change it in Blender. Close the mesh in Blender (no holes) for the hardpoint solver to see it as solid.</div>
+      <div class="hint">${asHull ? "Every object in the file becomes one model hull, in place of the lofted stations (they're kept: switch back any time). Hardpoints are cut into its flat faces like any hull." : "Each part keeps the place it had in Blender and can be moved, rotated, stretched and arrayed like any part; hardpoints can go on it. They follow the hull's symmetry, but objects that already come as both halves of a pair aren't doubled."} The model is stored in the project; <i>Reload</i> on it reads the file again after you change it in Blender. Close the mesh in Blender (no holes) for the hardpoint solver to see it as solid.</div>
       <div class="btns"><button data-close>Cancel</button><button class="primary" id="imGo">Import</button></div>`);
-    const read = () => ({ forward: $("#imFwd").value, units: $("#imUnits").value, scale: Math.max(0.001, +$("#imScale").value || 1), merge: asHull || ($("#imMerge") ? $("#imMerge").value === "1" : false), layer: $("#imLayer") ? $("#imLayer").value : o.layer, mirror: $("#imMirror") ? $("#imMirror").checked : o.mirror });
+    const read = () => ({ forward: $("#imFwd").value, units: $("#imUnits").value, scale: Math.max(0.001, +$("#imScale").value || 1), merge: asHull || ($("#imMerge") ? $("#imMerge").value === "1" : false), layer: $("#imLayer") ? $("#imLayer").value : o.layer });
     let got = null;
     const preview = () => {
       const q = read();
@@ -862,7 +1002,7 @@
       const src = (g) => ({ path: file.path || null, file: file.name, object: q.merge ? null : g.name, merged: !!q.merge, opts: { forward: q.forward, units: q.units, scale: q.scale } });
       closeModal();
       edit(() => {
-        S.P.settings.importOpts = { forward: q.forward, units: q.units, scale: q.scale, merge: purpose === "parts" ? q.merge : importOpts().merge, layer: q.layer, mirror: q.mirror };
+        S.P.settings.importOpts = { forward: q.forward, units: q.units, scale: q.scale, merge: purpose === "parts" ? q.merge : importOpts().merge, layer: q.layer };
         if (dir) S.P.settings.lastModelDir = dir;
         let h = hull();
         if (purpose === "newHull") {
@@ -881,10 +1021,11 @@
           const grp = got.length > 1 ? uniq(h.parts.map((x) => x.group).filter(Boolean), G.safeName(file.name.replace(/\.(glb|gltf)$/i, ""))) : "";
           const added = got.map((g) => {
             g.mesh.src = src(g); h.meshes.push(g.mesh);
-            const p = G.newMeshPart(g.mesh, g.centre, { layer: q.layer, mirror: q.mirror, group: grp });
+            const p = G.newMeshPart(g.mesh, g.centre, { layer: q.layer, group: grp });
             p.name = uniq(h.parts.map((x) => x.name), p.name);
             h.parts.push(p); return p;
           });
+          G.settlePairs(h, added);
           S.tab = "parts"; S.sel = { kind: "part", id: added[0].id };
         }
       });
@@ -927,11 +1068,10 @@
   function tabArcs(h, root, b) {
     const a = S.sel.kind === "arc" && h.arcs.find((x) => x.id === S.sel.id);
     const placedOf = (arc) => b.hardpoints.filter((x) => x.arcId === arc.id);
-    const sym = h.symmetric !== false;
     root.insertAdjacentHTML("beforeend", `${group("Arcs of fire", `<button class="mini" id="addArc">+ Arc</button>`)}
-      <div class="hint">Each arc asks for hardpoints that can fire across it. The solver puts each where the hull blocks the least of the arc, then cuts a square socket there (or raises a platform when no face is flat and big enough).${sym ? "" : " This hull isn't symmetric: hardpoints are placed one by one, not in mirrored pairs."}</div>
+      <div class="hint">Each arc asks for hardpoints that can fire across it. The solver puts each where the hull blocks the least of the arc, then cuts a square socket there (or raises a platform when no face is flat and big enough). Off a symmetry plane they come in pairs.</div>
       <table class="tbl"><tr><th>Name</th><th>Dir</th><th>Spread</th><th>Size</th><th class="c">Placed</th></tr>${h.arcs.map((x) => {
-        const pl = placedOf(x), cov = pl.length ? pl.reduce((s, q) => s + q.coverage, 0) / pl.length : 0, want = x.count * (x.mirror && sym && !G.selfSymmetric(x) ? 2 : 1);
+        const pl = placedOf(x), cov = pl.length ? pl.reduce((s, q) => s + q.coverage, 0) / pl.length : 0, want = G.arcWant(h, x);
         return `<tr data-arc="${x.id}" class="${a === x ? "on" : ""} ${x.enabled !== false && pl.length < want ? "err" : ""}"><td>${x.enabled === false ? "<s>" : ""}${esc(x.name)}${x.enabled === false ? "</s>" : ""}</td><td>${esc(x.dir)}</td><td>${x.h}° × ${x.v}°</td><td>${G.SIZE_SHORT[x.size]} ${esc(x.type.replace("_Hardpoint", ""))}</td><td class="c">${pl.length}/${want}${pl.length ? ` <span class="muted">${Math.round(cov * 100)}%</span>` : ""}</td></tr>`;
       }).join("") || `<tr><td colspan="5" class="muted">No arcs: add one.</td></tr>`}</table>`);
     root.querySelector("#addArc").onclick = () => edit(() => { const na = G.newArc(uniqueArcName(h, "Turret"), "Dorsal"); h.arcs.push(na); S.sel = { kind: "arc", id: na.id }; });
@@ -940,7 +1080,7 @@
     const side = G.sideOf(S.P.settings, a.size);
     mount(root, [
       group(a.name, `<span><button class="mini" id="dupArc">Duplicate</button> <button class="mini danger" id="delArc">Delete</button></span>`),
-      field("Name", a, "name", "text", { rerender: true, hint: "Socket names are <Arc>_<Type><NN>; a Port arc's mirror twin is named Starboard" }),
+      field("Name", a, "name", "text", { rerender: true, hint: "Socket names are <Arc>_<Type><NN>; a Port arc's twin is named Starboard" }),
       field("Enabled", a, "enabled", "check", { rerender: true }),
       field("Direction", a, "dir", "select", { options: Object.keys(G.DIRECTIONS).concat(["Custom"]), rerender: true, after: (v) => { if (G.DIRECTIONS[v]) [a.yaw, a.pitch] = G.DIRECTIONS[v]; } }),
       field("Yaw (centre)", a, "yaw", "number", { step: 5, min: -180, max: 180, hint: "Degrees about Z: 0 forward, 90 starboard, -90 port, 180 aft", after: () => { a.dir = "Custom"; }, rerender: true }),
@@ -949,9 +1089,9 @@
       field("Vertical spread", a, "v", "number", { step: 5, min: 0, max: 180, hint: "Degrees of elevation" }),
       field("Size class", a, "size", "select", { options: G.SIZES.map((z) => [z, `${z.replace("_Weapon", "")} (${m(G.sideOf(S.P.settings, z))} m socket)`]), rerender: true, hint: "The game's weapon size: sets the square socket's side (Settings: grid unit × size units) and the hardpoint's max weapon size" }),
       field("Hardpoint type", a, "type", "select", { options: G.TYPES.map((t) => [t, t.replace("_Hardpoint", "")]), rerender: true }),
-      field("Count", a, "count", "number", { min: 0, max: 32, rerender: true, hint: "Hardpoints on this arc. With Mirror on a sided arc (Port...), each gets a twin on the other side: Count is per side" }),
+      field("Count", a, "count", "number", { min: 0, max: 32, rerender: true, hint: "Hardpoints on this arc. A sided arc's (Port...) each get a twin on the other side: Count is per side" }),
       field("Priority", a, "priority", "number", { hint: "Higher places first and gets the better spots; ties go to the bigger size" }),
-      field("Mirror", a, "mirror", "check", { rerender: true, hint: "Keep the ship symmetric: off-centreline hardpoints come in mirrored pairs" }),
+      symField(h, a.id, b),
       `<div class="derived"><h4>Placement</h4>
         <div class="r"><span>Socket</span><b>${m(side)} × ${m(side)} m, ${m(side * S.P.settings.socketDepth)} m deep</b></div>
         ${placedOf(a).map((x) => `<div class="r"><span><button class="link" data-hp="${esc(x.name)}">${esc(x.name)}</button> <span class="pill ${x.mode}">${x.mode}</span>${x.pinned ? ' <span class="pill">pinned</span>' : ""}</span><b><span class="cov ${x.coverage < 0.5 ? "lo" : ""}" style="width:${Math.round(x.coverage * 50)}px"></span>${Math.round(x.coverage * 100)}%</b></div>`).join("") || `<div class="note">Nothing placed.</div>`}
@@ -960,22 +1100,22 @@
         ${h.pins.some((p) => p.arcId === a.id) ? `<button id="clearPins" class="danger">Clear pins (${h.pins.filter((p) => p.arcId === a.id).length})</button>` : ""}</div>
       </div>`,
     ]);
-    root.querySelector("#delArc").onclick = () => edit(() => { h.arcs = h.arcs.filter((x) => x !== a); h.pins = h.pins.filter((p) => p.arcId !== a.id); S.sel = {}; });
-    root.querySelector("#dupArc").onclick = () => edit(() => { const c = Object.assign(G.clone(a), { id: G.newId("arc"), name: uniqueArcName(h, a.name) }); h.arcs.push(c); S.sel = { kind: "arc", id: c.id }; });
+    root.querySelector("#delArc").onclick = () => edit(() => { h.arcs = h.arcs.filter((x) => x !== a); h.pins = h.pins.filter((p) => p.arcId !== a.id); G.pruneSkips(h); S.sel = {}; });
+    root.querySelector("#dupArc").onclick = () => edit(() => { const c = Object.assign(G.clone(a), { id: G.newId("arc"), name: uniqueArcName(h, a.name) }); G.inheritPlanes(h, a.id, c.id); h.arcs.push(c); S.sel = { kind: "arc", id: c.id }; });
     root.querySelector("#pinBtn").onclick = () => setPinMode(!S.pinMode);
-    const cp = root.querySelector("#clearPins"); if (cp) cp.onclick = () => edit(() => { h.pins = h.pins.filter((p) => p.arcId !== a.id); });
+    const cp = root.querySelector("#clearPins"); if (cp) cp.onclick = () => edit(() => { h.pins = h.pins.filter((p) => p.arcId !== a.id); G.pruneSkips(h); });
     root.querySelectorAll("[data-hp]").forEach((x) => x.onclick = () => { S.sel = { kind: "hardpoint", id: x.dataset.hp }; S.tab = "hardpoints"; renderEditor(); drawView(); });
   }
   function uniqueArcName(h, base) { const t = new Set(h.arcs.map((a) => a.name)); let n = base, i = 2; while (t.has(n)) n = base + i++; return n; }
-  function setPinMode(on) { S.pinMode = on; S.viewer && S.viewer.setPlacing(on); vmsg(on ? "Click the hull where this arc's hardpoint should go. Esc to stop." : null); if (S.tab === "arcs") renderEditor(); }
+  function setPinMode(on) { S.pinMode = on; S.viewer && S.viewer.setPlacing(on); vmsg(on ? "Click the hull where this arc's hardpoint should go (Alt: one side only). Esc to stop." : null); if (S.tab === "arcs") renderEditor(); }
 
   // --- Engines: keep-out boxes and engine sockets
   function tabEngines(h, root, b) {
-    const e = (S.sel.kind === "engine" && h.engines.find((x) => x.id === S.sel.id)) || h.engines[0];
+    const e = (S.sel.kind === "engine" && h.engines.find((x) => x.id === S.sel.id)) || h.engines[0], twins = twinIds(b);
     root.insertAdjacentHTML("beforeend", `${group("Engines", `<button class="mini" id="addEng">+ Engine</button>`)}
-      <div class="hint">Engines are separate models attached in post at their sockets: the first is <b>EngineSocket</b>, the rest EngineSocket_02, _03 and so on. Each sits at the stern of the main hull or of a body, and its box is kept clear of hardpoints. A mirrored engine off the centreline gets a twin.</div>
-      <table class="tbl"><tr><th>Name</th><th>On</th><th>Y, Z (m)</th><th>W × H (m)</th><th class="c">Mir</th></tr>${h.engines.map((x) => `<tr data-eng="${x.id}" class="${e === x ? "on" : ""}"><td>${x.enabled ? "" : "<s>"}${esc(x.name)}${x.enabled ? "" : "</s>"}</td><td class="muted">${x.body ? esc((h.bodies.find((bd) => bd.id === x.body) || {}).name || "?") : "Main hull"}</td><td class="muted">${m(x.Y)}, ${m(x.Z)}</td><td class="muted">${m(x.width)} × ${m(x.height)}</td><td class="c">${x.mirror ? "✓" : ""}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No engines.</td></tr>`}</table>`);
-    $("#addEng", root).onclick = () => edit(() => { const ne = G.scaleEngine(G.newEngine({ name: uniq(h.engines.map((x) => x.name), "Engine"), Y: 120, width: 80, height: 80, mirror: true }), G.templateScale(h)); h.engines.push(ne); S.sel = { kind: "engine", id: ne.id }; });
+      <div class="hint">Engines are separate models attached in post at their sockets: the first is <b>EngineSocket</b>, the rest EngineSocket_02, _03 and so on. Each sits at the stern of the main hull or of a body, and its box is kept clear of hardpoints. An engine off a symmetry plane gets a twin.</div>
+      <table class="tbl"><tr><th>Name</th><th>On</th><th>Y, Z (m)</th><th>W × H (m)</th><th class="c">Sym</th></tr>${h.engines.map((x) => `<tr data-eng="${x.id}" class="${e === x ? "on" : ""}"><td>${x.enabled ? "" : "<s>"}${esc(x.name)}${x.enabled ? "" : "</s>"}</td><td class="muted">${x.body ? esc((h.bodies.find((bd) => bd.id === x.body) || {}).name || "?") : "Main hull"}</td><td class="muted">${m(x.Y)}, ${m(x.Z)}</td><td class="muted">${m(x.width)} × ${m(x.height)}</td><td class="c">${symMark(h, x, twins)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No engines.</td></tr>`}</table>`);
+    $("#addEng", root).onclick = () => edit(() => { const ne = G.scaleEngine(G.newEngine({ name: uniq(h.engines.map((x) => x.name), "Engine"), Y: 120, width: 80, height: 80 }), G.templateScale(h)); h.engines.push(ne); S.sel = { kind: "engine", id: ne.id }; });
     root.querySelectorAll("[data-eng]").forEach((tr) => tr.onclick = () => { S.sel = { kind: "engine", id: tr.dataset.eng }; renderEditor(); drawView(); });
     if (!e) return;
     mount(root, [
@@ -988,11 +1128,11 @@
       field("Length (from the stern, m)", e, "length", "number", { m: true, min: 0 }),
       field("Width (m)", e, "width", "number", { m: true, min: 0 }),
       field("Height (m)", e, "height", "number", { m: true, min: 0 }),
-      field("Mirror", e, "mirror", "check", { rerender: true }),
+      symField(h, e.id, b),
       `<div class="row" style="margin-top:8px"><button id="fitEngine" ${e.body || G.baseOf(h) ? "disabled" : ""}>Fit to the stern station</button></div>`,
       `<div class="derived"><h4>Sockets (m)</h4>${(b.engines || []).map((s) => `<div class="r"><span>${esc(s.Name)}</span><b>${vec3m(s.Location)}</b></div>`).join("") || `<div class="note">None.</div>`}</div>`,
     ]);
-    $("#delEng", root).onclick = () => edit(() => { h.engines = h.engines.filter((x) => x !== e); S.sel = {}; });
+    $("#delEng", root).onclick = () => edit(() => { h.engines = h.engines.filter((x) => x !== e); G.pruneSkips(h); S.sel = {}; });
     $("#fitEngine", root).onclick = () => edit(() => {
       const st = h.stations.slice().sort((a, c) => a.x - c.x)[0];
       if (!st) return;
@@ -1021,7 +1161,7 @@
       <div class="r"><span>Coverage</span><b>${Math.round(sel.coverage * 100)}% of the arc</b></div>
       <div class="note">The socket's Z points out of the hull, X toward the arc's centre.</div>
       <div class="row" style="margin-top:6px"><button id="pinThis" ${sel.pinned ? "disabled" : ""} title="Keep this spot when the hull or other arcs change">Pin here</button></div></div>`);
-    root.querySelector("#pinThis").onclick = () => edit(() => { h.pins.push({ arcId: sel.arcId, Location: { X: sel.base[0], Y: sel.base[1], Z: sel.base[2] } }); });
+    root.querySelector("#pinThis").onclick = () => edit(() => { const pin = G.newPin(sel.arcId, sel.base); h.pins.push(pin); if (sel.mirrored) G.setFollow(h, [pin.id], false); });
   }
 
   // --- Project settings (all hulls)
@@ -1084,6 +1224,7 @@
       <label title="Sockets, arcs and labels"><input type="checkbox" data-opt="hardpoints" ${o.hardpoints ? "checked" : ""}> Hardpoints</label>
       <label><input type="checkbox" data-opt="arcs" ${o.arcs ? "checked" : ""}> Arcs</label>
       <label class="layers" title="Show a layer (click) — Shift+click locks it (can't be picked in the view)">Layers ${G.LAYERS.map((l) => `<button class="mini ${o.hidden[l] ? "" : "on"} ${o.locked[l] ? "locked" : ""}" data-layer="${l}">${l}${o.locked[l] ? " 🔒" : ""}</button>`).join("")}</label>
+      <label title="The hull's symmetry planes (always shown on the Symmetry tab)"><input type="checkbox" data-opt="planes" ${o.planes ? "checked" : ""}> Planes</label>
       <label title="The reference OBJ as a ghost (Reference tab)"><input type="checkbox" data-opt="ref" ${o.ref ? "checked" : ""}> Reference</label>
       <label title="Colour the hull by how much of the selected arc each spot would see"><input type="checkbox" id="heatToggle" ${S.heat ? "checked" : ""}> Heatmap <span class="heatlegend"><i></i><span id="heatArc" class="muted"></span></span></label>
       <label title="Soft selection: dragging a station moves its neighbours too, falling off over the radius (S)"><input type="checkbox" id="softToggle" ${S.soft.on ? "checked" : ""}> Soft <input type="number" id="softR" value="${mOf(S.soft.radius)}" step="5" min="0.5" style="width:64px"> m</label>
@@ -1120,7 +1261,7 @@
         const found = allPieces().find((p) => p.id === S.placeMode); if (!found) return setPlaceMode(null);
         const piece = G.scalePiece(found, S.pieceScale * (found.starter ? G.templateScale(h) : 1));
         const f = build().faces[o.face];
-        edit(() => { const r = G.placePiece(h, piece, o.point, f ? f.n : [0, 0, 1], o.alt ? { mirror: false } : { tris: build().tris }); pickItems(asSel(r.parts.concat(r.bodies))); });
+        edit(() => { const r = G.placePiece(h, piece, o.point, f ? f.n : [0, 0, 1], o.alt ? { single: true } : { tris: build().tris }); pickItems(asSel(r.parts.concat(r.bodies))); });
         if (["parts", "bodies"].includes(S.tab)) { // show it: the tab of what was placed
           if (!picked().some((x) => x.kind === (S.tab === "bodies" ? "body" : "part"))) S.tab = S.sel.kind === "body" ? "bodies" : "parts";
           renderEditor();
@@ -1132,33 +1273,37 @@
         if (o.kind !== "surface") return;
         const a = S.sel.kind === "arc" && h.arcs.find((x) => x.id === S.sel.id);
         if (!a) return setPinMode(false);
-        edit(() => { h.pins.push({ arcId: a.id, Location: { X: G.tidy(o.point[0]), Y: G.tidy(o.point[1]), Z: G.tidy(o.point[2]) } }); });
+        edit(() => { const pin = G.newPin(a.id, o.point); h.pins.push(pin); if (o.alt) G.setFollow(h, [pin.id], false); });
         return;
       }
       if (o.more) { // adding: parts and bodies only; a miss leaves the selection be
         const it = o.part ? { kind: "part", id: o.part } : o.body ? { kind: "body", id: o.body } : null; if (!it) return;
-        if (S.tab !== "parts" && S.tab !== "bodies") S.tab = it.kind === "body" ? "bodies" : "parts";
+        if (!["parts", "bodies", "symmetry"].includes(S.tab)) S.tab = it.kind === "body" ? "bodies" : "parts";
         return toggleItem(it);
       }
       S.anchor = o.part || o.body || null;
       if (o.kind === "station") { S.sel = { kind: "station", id: o.id, owner: o.owner }; S.target = o.owner; S.tab = "hull"; }
       else if (o.kind === "stpt") { S.sel = { kind: "stpt", id: o.id, owner: o.owner, i: o.i, side: o.side }; S.target = o.owner; S.tab = "hull"; }
       else if (o.kind === "hardpoint") { S.sel = { kind: "hardpoint", id: o.id }; S.tab = S.tab === "arcs" ? "arcs" : "hardpoints"; if (S.tab === "arcs") { const hp = build().hardpoints.find((x) => x.name === o.id); if (hp) S.sel = { kind: "arc", id: hp.arcId }; } }
-      else if (o.kind === "surface" && o.part) { S.sel = { kind: "part", id: o.part }; S.tab = "parts"; }
-      else if (o.kind === "surface" && o.body) { S.sel = { kind: "body", id: o.body }; S.tab = "bodies"; }
+      else if (o.kind === "surface" && o.part) { S.sel = { kind: "part", id: o.part }; if (S.tab !== "symmetry") S.tab = "parts"; }
+      else if (o.kind === "surface" && o.body) { S.sel = { kind: "body", id: o.body }; if (S.tab !== "symmetry") S.tab = "bodies"; }
       else S.sel = {};
       renderEditor(); drawView(); if (S.heat) computeHeat();
     },
     onDragStart(t) {
       const h = hull();
-      drag = { snap: snapshot(), t, pos: S.viewer.gizmo.object ? [S.viewer.gizmo.object.position.x, S.viewer.gizmo.object.position.z, S.viewer.gizmo.object.position.y] : null, h0: G.clone(h), pose: S.viewer.gizmoPose() };
+      drag = { snap: snapshot(), held: build(), t, pos: S.viewer.gizmo.object ? [S.viewer.gizmo.object.position.x, S.viewer.gizmo.object.position.z, S.viewer.gizmo.object.position.y] : null, h0: G.clone(h), pose: S.viewer.gizmoPose() };
       if (ITEM.has(t.kind)) { const ids = pickedIds(); drag.ids = new Set(G.withMates(h, ids.includes(t.id) ? ids : [t.id]).map((x) => x.id)); }
     },
     onDrag(t, p, g) { // g: the gizmo's pose (viewer.gizmoPose), for a turn or a scale
       if (!drag) return;
       const h = hull(), h0 = drag.h0, st = Object.assign({}, G.STYLE_NEUTRAL, h.style || {});
-      const d = G.sub(p, drag.pos);
-      if (t.kind === "station") {
+      let d = G.sub(p, drag.pos);
+      if (t.kind === "plane") {
+        const pl = G.symmetryOf(h).planes.find((x) => x.id === t.id); if (!pl) return;
+        if (g && g.mode === "rotate") { const n = [g.R[0][0], g.R[1][0], g.R[2][0]]; pl.pitch = G.tidy((Math.asin(Math.max(-1, Math.min(1, n[2]))) * 180) / Math.PI, 1); if (Math.hypot(n[0], n[1]) > 1e-3) pl.yaw = G.tidy((Math.atan2(n[1], n[0]) * 180) / Math.PI, 1); pl.offset = G.tidy(G.dot(G.planeNormal(pl), p)); }
+        else pl.offset = Math.round(G.dot(G.planeNormal(pl), p)) + 0;
+      } else if (t.kind === "station") {
         const o = ownerOf(h, t.owner), o0 = ownerOf(h0, t.owner);
         const s = o.stations.find((x) => x.id === t.id), s0 = o0.stations.find((x) => x.id === t.id); if (!s) return;
         // the drag into the owner's frame (a body's rotation), then out of the style's scales
@@ -1191,11 +1336,18 @@
         if (own.length > 1) { const f = k.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a), 1); k = [f, f, f]; } // several keep their shapes: every handle scales them evenly
         for (const x of own) { if (g.mode === "rotate") G.turnItem(h, x, was.get(x.id), R, at.p); else G.stretchItem(h, x, was.get(x.id), k, at.R, at.p, h0.engines); }
       } else if (ITEM.has(t.kind)) { // everything selected, with whatever is grouped with it
-        const ds = [Math.round(d[0] / (st.length || 1)), Math.round(d[1] / (st.beam || 1)), Math.round(d[2] / (st.height || 1))], was = new Map(G.itemsOf(h0).map((x) => [x.id, x]));
+        // near a plane it follows, what's dragged snaps onto it
+        let snapped = false;
+        const sy = G.symmetryOf(h), x0 = sy.snap !== false && G.itemsOf(h0).find((x) => x.id === t.id);
+        if (x0 && x0.kind !== "strut") for (const pl of G.planesFor(h, t.id)) {
+          const n = G.planeNormal(pl), off = G.planeDist(pl, G.add(drag.pos, d));
+          if (Math.abs(off) < 12 * G.unitOf(h) && Math.abs(G.dot(d, n)) > 1) { d = G.sub(d, G.mul(n, off)); snapped = true; }
+        }
+        const r = snapped ? G.tidy : Math.round, ds = [r(d[0] / (st.length || 1)), r(d[1] / (st.beam || 1)), r(d[2] / (st.height || 1))], was = new Map(G.itemsOf(h0).map((x) => [x.id, x]));
         for (const x of G.itemsOf(h)) if (drag.ids.has(x.id) && was.has(x.id)) G.moveItem(x, was.get(x.id), ds);
       }
-      // live: rebuild just this hull's mesh, keep the gizmo
-      S.builds.set(h.id, buildHull(h));
+      // live: rebuild just this hull's mesh, once a frame, keep the gizmo; its hardpoints are placed again at the end
+      S.buildKeys.delete(h.id); drag.live = h;
       S.viewer.dragging = true;
       quickDraw();
     },
@@ -1207,12 +1359,12 @@
     isLocked(layer) { return !!(S.viewer && S.viewer.opts.locked[layer]); },
   };
   let qd = null;
-  function quickDraw() { if (qd) return; qd = requestAnimationFrame(() => { qd = null; if (!S.viewer) return; S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), selShown(), null, true); }); }
+  function quickDraw() { if (qd) return; qd = requestAnimationFrame(() => { qd = null; if (!S.viewer) return; if (drag && drag.live) { S.builds.set(drag.live.id, buildHull(drag.live, drag.held)); drag.live = null; } S.viewer.ctx = viewCtx(); S.viewer.show(hull(), build(), selShown(), null, true); }); }
 
   // ------------------------------------------------------------------ files
   async function save(as) {
     if (S.ab) toggleAB();
-    for (const x of S.P.hulls) G.pruneMeshes(x); // models nothing uses any more (a deleted part's)
+    for (const x of S.P.hulls) { G.pruneSkips(x); G.pruneMeshes(x); } // models nothing uses any more (a deleted part's)
     const r = await window.native.saveFile({ path: as ? null : S.path, defaultName: (hull()?.name || "hulls") + ".dehull", data: G.save(S.P) });
     if (!r) return false;
     if (r.error) { toast(r.error, true); return false; }
@@ -1349,8 +1501,9 @@
       <p>Block out a low-poly hull, say where its guns must be able to fire, and the tool finds the spots and cuts square sockets for them. The export is the hull as a GLB with a locator (an empty) on every socket, for the Ship Designer and the Hyperborea editor; turrets and engines are separate models attached in post.</p>
       <h4>Shaping</h4><ol><li><b>Hull</b>: stations along the spine, bow first, each a profile (poly, box or custom) with width, height, top / bottom scale and pitch. <i>Follow spine</i> tilts every section square to a curved keel. Drag a station's handle in the view; with <i>Soft</i> on (S) its neighbours follow. Select a custom station and drag its points in the view or the profile box.</li>
       <li><b>Shape</b>: character knobs reshape the whole hull without touching the stations (Bake writes them in). <i>Variations</i> (V) makes alternatives; snapshots keep a shape to come back to (B flips to the selected one and back).</li>
-      <li><b>Bodies</b>: pods, booms, prongs, nacelles, each a loft of its own, placed and mirrored like parts.</li>
+      <li><b>Bodies</b>: pods, booms, prongs, nacelles, each a loft of its own, placed like parts.</li>
       <li><b>Parts</b>: boxes, wedges, plates, fins, curved fins, cylinders, struts, rings and arches; arrays repeat them; groups move together; layers hide or lock.</li>
+      <li><b>Symmetry</b>: planes the whole hull follows: the centreline to begin with; add top / bottom, fore / aft or angled ones, and slide or turn them in the view. Anything off a plane gets a twin. Leave things out to have them on one side only, or make their twins real to change each side by itself.</li>
       <li><b>Library</b>: pieces to drop onto the hull: they snap to the surface and face out of it. Your own prefabs go here: select parts and bodies (Ctrl+click), then Ctrl+G.</li>
       <li><b>Reference</b>: an OBJ to trace over (a converted EVE hull, say); fit one station or the whole hull to it.</li>
       <li><b>Models</b>: GLB or glTF from Blender. <i>+ Model…</i> (Parts) imports parts; <i>Use a model…</i> (Hull) or <i>+ From model…</i> (the hull list) makes a model the main hull. Bow along Blender's +X, metres, matches this tool's own export. <i>Reload from file</i> picks up changes made in Blender.</li></ol>
@@ -1359,7 +1512,7 @@
       <li><b>Engines</b>: one or more, at the stern of the hull or of a body: EngineSocket, EngineSocket_02 ...</li>
       <li><b>Export</b> (Ctrl+E): one GLB holding everything, or straight into a Ship Designer project.</li></ol>
       <h4>Units</h4><p>Metres everywhere, here and in the Ship Designer: X forward, Y right (starboard), Z up; rotators in degrees. The files keep the game's own cm (1 m = 100). <i>Scale…</i> at the top of the panel makes the whole ship bigger or smaller, the same in every direction; <i>Dimensions</i> shows length, beam and height beside it, and <i>Compare</i> puts a Star Citizen ship's box next to it. The smallest ships are about 100 m long.</p>
-      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl</kbd>+click add a part or body to the selection, or take it away · <kbd>Shift</kbd>+click select a run in a list · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+G</kbd> bundle the selection into a prefab · <kbd>Del</kbd> delete it · <kbd>Ctrl+D</kbd> duplicate it, or the hull with no part or body selected · <kbd>W</kbd> move, <kbd>E</kbd> rotate (<kbd>Shift</kbd> during the drag: snap off, or on), <kbd>R</kbd> scale with the gizmo · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
+      <h4>Keys</h4><p><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo, redo · <kbd>Ctrl+S</kbd> save · <kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl</kbd>+click add a part or body to the selection, or take it away · <kbd>Shift</kbd>+click select a run in a list · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+G</kbd> bundle the selection into a prefab · <kbd>Del</kbd> delete it · <kbd>Ctrl+D</kbd> duplicate it, or the hull with no part or body selected · <kbd>W</kbd> move, <kbd>E</kbd> rotate (<kbd>Shift</kbd> during the drag: snap off, or on), <kbd>R</kbd> scale with the gizmo · <kbd>1</kbd>–<kbd>6</kbd> views · <kbd>O</kbd> ortho · <kbd>S</kbd> soft selection · <kbd>V</kbd> variations · <kbd>G</kbd> generate · <kbd>B</kbd> snapshot A/B · <kbd>H</kbd> heatmap · <kbd>M</kbd> symmetry on or off · <kbd>F</kbd> frame · <kbd>Esc</kbd> stop pinning or placing, deselect</p>
       <div class="btns"><button data-close class="primary">Close</button></div></div>`);
   }
 
@@ -1392,6 +1545,7 @@
       else if (k === "v") variationsDialog();
       else if (k === "g") generateDialog();
       else if (k === "b") toggleAB();
+      else if (k === "m") toggleSymmetry();
     });
     $("#modalBack").addEventListener("pointerdown", (e) => { if (e.target.id === "modalBack") closeModal(); });
   }

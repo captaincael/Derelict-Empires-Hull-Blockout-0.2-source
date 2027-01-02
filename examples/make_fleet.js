@@ -232,8 +232,9 @@ const P = { format: G.FORMAT, version: G.VERSION, settings: G.defaultSettings(),
 // Check: each builds, its arcs are filled, nothing folds, within reason of its triangle target.
 let bad = 0;
 for (const h of hulls) {
+  G.adoptMirrors(h, G.oldMirror); // (the mirror flags above: the centreline plane and what's left out of it)
   const b = G.build(h, P.settings);
-  const want = h.arcs.reduce((s, a) => s + a.count * (a.mirror && h.symmetric !== false && !G.selfSymmetric(a) ? 2 : 1), 0);
+  const want = h.arcs.reduce((s, a) => s + G.arcWant(h, a), 0);
   const cross = G.crossings(h);
   const L = (() => { const xs = b.tris.flatMap((t) => [t.a[0], t.b[0], t.c[0]]); return Math.max(...xs) - Math.min(...xs); })();
   console.log(`${h.name.padEnd(30)} ${h.class.padEnd(13)} L ${(L / 100).toFixed(1)} m · ${b.tris.length} tris (target ${b.budget}) · ${b.shells} shells · hardpoints ${b.hardpoints.length}/${want} (${b.hardpoints.filter((x) => x.mode === "platform").length} platforms) · engines ${b.engines.map((e) => e.Name).join(",")}${cross.length ? " · FOLDS: " + cross.join("; ") : ""}${b.problems.length ? "\n    " + b.problems.map((p) => p.msg).join("\n    ") : ""}`);

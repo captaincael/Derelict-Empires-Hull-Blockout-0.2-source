@@ -202,3 +202,16 @@ code{background:#262626;border-radius:3px;padding:0 4px;font-size:12px}
 .tbl tr.mate td{background:#1c232b}
 .prefabs h4{display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:var(--dim)}
 #selBox{margin:0 0 12px}
+#sySel .r{align-items:center}
+.chip button[data-pick]{color:var(--text)}
+.tbl.lib td.art{width:78px}
+.tbl.lib img{display:block;width:72px;height:48px;border-radius:4px;background:#39414b}
+.placebar{position:sticky;bottom:0;background:var(--panel);padding:2px 0 10px}
+.piecebig{margin-top:10px;background:#1b1e22;border:1px solid var(--line2);border-radius:6px;padding:6px}
+.piecebig img{display:block;width:100%;aspect-ratio:880/360;border-radius:4px}
+.piecebig .row{justify-content:space-between;margin-top:4px}
+button.fold{background:none;border:none;padding:3px 0;font-weight:600;text-align:left}
+.tbl.lib tr.foldrow{cursor:default}
+.tbl.lib tr.foldrow td{padding:5px 3px}
+.tbl.lib tr.drop td{background:#1d3352}
+.prefabs button.fold{display:block;font-size:12px;margin-top:4px}

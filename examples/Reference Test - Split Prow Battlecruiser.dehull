@@ -1,6 +1,6 @@
 {
   "format": "de-hull-blockout",
-  "version": 3,
+  "version": 4,
   "settings": {
     "gridUnit": 834.783,
     "sizeUnits": {
@@ -42,7 +42,6 @@
       "sides": 16,
       "notes": "Test: built from three screenshots, sizes measured from them. Overall size (460 m) is a guess.",
       "class": "Battlecruiser",
-      "symmetric": true,
       "followSpine": false,
       "stations": [
         {
@@ -478,7 +477,6 @@
           "name": "Prong",
           "kind": "pod",
           "sides": 12,
-          "symmetric": false,
           "followSpine": false,
           "pos": {
             "X": 39000,
@@ -490,7 +488,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "stations": [
             {
@@ -884,7 +881,6 @@
           "name": "Prow deck",
           "kind": "pod",
           "sides": 6,
-          "symmetric": false,
           "followSpine": false,
           "pos": {
             "X": 29400,
@@ -896,7 +892,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "stations": [
             {
@@ -1106,7 +1101,6 @@
           "name": "Prow deck, lower",
           "kind": "pod",
           "sides": 6,
-          "symmetric": false,
           "followSpine": false,
           "pos": {
             "X": 29400,
@@ -1118,7 +1112,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "stations": [
             {
@@ -1328,7 +1321,6 @@
           "name": "Tower",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -40800,
@@ -1340,7 +1332,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "stations": [
             {
@@ -1560,7 +1551,6 @@
           "name": "Main nacelle",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -48000,
@@ -1572,7 +1562,6 @@
             "Yaw": 0,
             "Roll": 30
           },
-          "mirror": true,
           "layer": "Structure",
           "stations": [
             {
@@ -1822,7 +1811,6 @@
           "name": "Tower, lower",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -40800,
@@ -1834,7 +1822,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "stations": [
             {
@@ -2054,7 +2041,6 @@
           "name": "Main nacelle, lower",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -48000,
@@ -2066,7 +2052,6 @@
             "Yaw": 0,
             "Roll": -30
           },
-          "mirror": true,
           "layer": "Structure",
           "stations": [
             {
@@ -2320,12 +2305,12 @@
           "mesh": "mseuinsj6",
           "pos": {
             "X": -18000,
-            "Y": 9600,
+            "Y": 6573,
             "Z": 3840
           },
           "size": {
             "X": 23040,
-            "Y": 11040,
+            "Y": 6744.776,
             "Z": 2400
           },
           "rot": {
@@ -2333,7 +2318,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -2359,7 +2343,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "group": ""
         },
@@ -2383,7 +2366,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": "",
           "array": {
@@ -2416,7 +2398,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -2442,7 +2423,6 @@
             "Yaw": 0,
             "Roll": 180
           },
-          "mirror": false,
           "layer": "Structure",
           "group": ""
         },
@@ -2466,7 +2446,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": "",
           "array": {
@@ -2501,7 +2480,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "array": {
@@ -2536,7 +2514,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "array": {
@@ -2571,7 +2548,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "group": "",
           "radius2": 0.7,
@@ -2599,7 +2575,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": "",
           "from": {
@@ -2636,7 +2611,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2662,7 +2636,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -2688,7 +2661,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2714,7 +2686,6 @@
             "Yaw": 0,
             "Roll": 30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2740,7 +2711,6 @@
             "Yaw": 0,
             "Roll": 30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2766,7 +2736,6 @@
             "Yaw": 0,
             "Roll": 30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2792,7 +2761,6 @@
             "Yaw": 0,
             "Roll": 30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2818,7 +2786,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -2842,7 +2809,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -2868,7 +2834,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -2894,7 +2859,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2920,7 +2884,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -2946,7 +2909,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "from": {
@@ -2983,7 +2945,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "from": {
@@ -3020,7 +2981,6 @@
             "Yaw": 0,
             "Roll": 150
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -3046,7 +3006,6 @@
             "Yaw": 0,
             "Roll": -30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -3072,7 +3031,6 @@
             "Yaw": 0,
             "Roll": -30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -3098,7 +3056,6 @@
             "Yaw": 0,
             "Roll": -30
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -3124,7 +3081,6 @@
             "Yaw": 0,
             "Roll": 180
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -3148,7 +3104,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -3172,7 +3127,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -3198,7 +3152,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -3224,190 +3177,318 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         }
       ],
       "arcs": [
         {
-          "id": "arc7w9dumj",
-          "name": "SpinalGun",
-          "dir": "Forward",
-          "yaw": 0,
+          "id": "arc47nr5tr",
+          "name": "portboardTurret1",
+          "dir": "Port",
+          "yaw": -90,
           "pitch": 0,
-          "h": 15,
-          "v": 15,
+          "h": 160,
+          "v": 120,
           "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 4,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "id": "arcz09uypl",
+          "name": "StarboardTurret1",
+          "dir": "Starboard",
+          "yaw": 90,
+          "pitch": 0,
+          "h": 160,
+          "v": 120,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 4,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "id": "arcf94vdgs",
+          "name": "PortboardTurret2",
+          "dir": "Port",
+          "yaw": -90,
+          "pitch": 0,
+          "h": 160,
+          "v": 120,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 4,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "id": "arcz0cy54k",
+          "name": "StarboardTurret2",
+          "dir": "Starboard",
+          "yaw": 90,
+          "pitch": 0,
+          "h": 160,
+          "v": 120,
+          "size": "Medium_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 4,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "id": "arc8sfgo52",
+          "name": "Large DorsalTurrets",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Large_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 2,
+          "priority": 0,
+          "enabled": true
+        },
+        {
+          "id": "arcsxgl9so",
+          "name": "Pdt",
+          "dir": "Aft",
+          "yaw": 180,
+          "pitch": 0,
+          "h": 270,
+          "v": 120,
+          "size": "Small_Weapon",
           "type": "Energy_Hardpoint",
           "count": 1,
-          "priority": 6,
-          "mirror": false,
+          "priority": 0,
           "enabled": true
         },
         {
-          "id": "arc9m2me9l",
-          "name": "SpineTurret",
-          "dir": "Dorsal",
-          "yaw": 0,
-          "pitch": 45,
-          "h": 270,
-          "v": 90,
-          "size": "Medium_Weapon",
-          "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 5,
-          "mirror": false,
-          "enabled": true
-        },
-        {
-          "id": "arcaro3i76",
-          "name": "ForeDorsalStarboard",
-          "dir": "Dorsal",
-          "yaw": 0,
-          "pitch": 45,
-          "h": 270,
-          "v": 90,
-          "size": "Medium_Weapon",
-          "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 4,
-          "mirror": false,
-          "enabled": true
-        },
-        {
-          "id": "arc9maqae0",
-          "name": "ForeVentralStarboard",
+          "id": "arcx3nd8z0",
+          "name": "Large DorsalTurrets2",
           "dir": "Ventral",
           "yaw": 0,
           "pitch": -45,
           "h": 270,
           "v": 90,
-          "size": "Medium_Weapon",
+          "size": "Large_Weapon",
           "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 3,
-          "mirror": false,
+          "count": 2,
+          "priority": 0,
           "enabled": true
         },
         {
-          "id": "arcmrdt9j4",
-          "name": "ForeDorsalPort",
+          "id": "arcfo74lvr",
+          "name": "Pdt2",
           "dir": "Dorsal",
           "yaw": 0,
           "pitch": 45,
           "h": 270,
           "v": 90,
-          "size": "Medium_Weapon",
+          "size": "Small_Weapon",
           "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 4,
-          "mirror": false,
+          "count": 4,
+          "priority": 0,
           "enabled": true
         },
         {
-          "id": "arcv5u2284",
-          "name": "ForeVentralPort",
+          "id": "arcw3tfeut",
+          "name": "Pdt3",
           "dir": "Ventral",
           "yaw": 0,
           "pitch": -45,
           "h": 270,
           "v": 90,
-          "size": "Medium_Weapon",
+          "size": "Small_Weapon",
           "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 3,
-          "mirror": false,
-          "enabled": true
-        },
-        {
-          "id": "arc47nr5tr",
-          "name": "KeelTurret",
-          "dir": "Ventral",
-          "yaw": 0,
-          "pitch": -45,
-          "h": 270,
-          "v": 90,
-          "size": "Medium_Weapon",
-          "type": "Ballistic_Hardpoint",
-          "count": 3,
-          "priority": 2,
-          "mirror": false,
+          "count": 4,
+          "priority": 0,
           "enabled": true
         }
       ],
       "pins": [
         {
-          "arcId": "arc7w9dumj",
+          "arcId": "arc47nr5tr",
           "Location": {
-            "X": 38400,
-            "Y": 0,
-            "Z": 0
-          }
+            "X": 13304.273,
+            "Y": -13947.473,
+            "Z": 2849.669
+          },
+          "id": "pinq9kuksn"
         },
         {
-          "arcId": "arc9m2me9l",
+          "arcId": "arc47nr5tr",
           "Location": {
-            "X": 19200,
-            "Y": 0,
+            "X": 6980.602,
+            "Y": -13473.515,
+            "Z": 3078.591
+          },
+          "id": "pin9mpj088"
+        },
+        {
+          "arcId": "arc47nr5tr",
+          "Location": {
+            "X": -191.523,
+            "Y": -13398.405,
+            "Z": 3114.869
+          },
+          "id": "pinok2mqjl"
+        },
+        {
+          "arcId": "arc47nr5tr",
+          "Location": {
+            "X": -6792.308,
+            "Y": -13411.758,
+            "Z": 3108.42
+          },
+          "id": "pin458xcq2"
+        },
+        {
+          "arcId": "arcz09uypl",
+          "Location": {
+            "X": -7172.248,
+            "Y": 13587.588,
+            "Z": 3023.494
+          },
+          "id": "pin823axyz"
+        },
+        {
+          "arcId": "arcz09uypl",
+          "Location": {
+            "X": 87.429,
+            "Y": 13492.903,
+            "Z": 3069.227
+          },
+          "id": "pin6vma61o"
+        },
+        {
+          "arcId": "arcz09uypl",
+          "Location": {
+            "X": 6863.812,
+            "Y": 13641.334,
+            "Z": 2997.535
+          },
+          "id": "pin7xajgjo"
+        },
+        {
+          "arcId": "arcz09uypl",
+          "Location": {
+            "X": 13524.203,
+            "Y": 13843.981,
+            "Z": 2899.656
+          },
+          "id": "pinlsopwvc"
+        },
+        {
+          "arcId": "arcf94vdgs",
+          "Location": {
+            "X": 13766.263,
+            "Y": -13757.664,
+            "Z": -2970.043
+          },
+          "id": "pinvcdwhol"
+        },
+        {
+          "arcId": "arcf94vdgs",
+          "Location": {
+            "X": 6622.762,
+            "Y": -13649.774,
+            "Z": -3022.154
+          },
+          "id": "pinest1gca"
+        },
+        {
+          "arcId": "arcf94vdgs",
+          "Location": {
+            "X": -234.434,
+            "Y": -13553.54,
+            "Z": -3068.635
+          },
+          "id": "pinq2sra3c"
+        },
+        {
+          "arcId": "arcf94vdgs",
+          "Location": {
+            "X": -7050.959,
+            "Y": -13668.556,
+            "Z": -3013.083
+          },
+          "id": "pin8pkabw9"
+        },
+        {
+          "arcId": "arcz0cy54k",
+          "Location": {
+            "X": -7314.028,
+            "Y": 13251.522,
+            "Z": -3214.51
+          },
+          "id": "pinxn8te89"
+        },
+        {
+          "arcId": "arcz0cy54k",
+          "Location": {
+            "X": 39.633,
+            "Y": 13668.466,
+            "Z": -3013.126
+          },
+          "id": "pinjrddazq"
+        },
+        {
+          "arcId": "arcz0cy54k",
+          "Location": {
+            "X": 6744.737,
+            "Y": 13457.006,
+            "Z": -3115.261
+          },
+          "id": "pinwq8hrpr"
+        },
+        {
+          "arcId": "arcz0cy54k",
+          "Location": {
+            "X": 13647.593,
+            "Y": 13588.38,
+            "Z": -3051.807
+          },
+          "id": "pinpr425gz"
+        },
+        {
+          "arcId": "arc8sfgo52",
+          "Location": {
+            "X": -6385.037,
+            "Y": 633.314,
             "Z": 5640
-          }
+          },
+          "id": "pinnnaicn2"
         },
         {
-          "arcId": "arcaro3i76",
+          "arcId": "arc8sfgo52",
           "Location": {
-            "X": 24000,
-            "Y": 6960,
-            "Z": 4549.091
-          }
+            "X": 14352.238,
+            "Y": 106.922,
+            "Z": 5640
+          },
+          "id": "pintghzx9p"
         },
         {
-          "arcId": "arc9maqae0",
+          "arcId": "arcsxgl9so",
           "Location": {
-            "X": 24000,
-            "Y": 6960,
-            "Z": -4549.091
-          }
+            "X": -53760,
+            "Y": -122.621,
+            "Z": -6535.832
+          },
+          "id": "pinq1a0e9o"
         },
         {
-          "arcId": "arcmrdt9j4",
+          "arcId": "arcsxgl9so",
           "Location": {
-            "X": 24000,
-            "Y": -6960,
-            "Z": 4549.091
-          }
-        },
-        {
-          "arcId": "arcv5u2284",
-          "Location": {
-            "X": 24000,
-            "Y": -6960,
-            "Z": -4549.091
-          }
-        },
-        {
-          "arcId": "arc47nr5tr",
-          "Location": {
-            "X": -8640,
-            "Y": 0,
-            "Z": -5640
-          }
-        },
-        {
-          "arcId": "arc47nr5tr",
-          "Location": {
-            "X": -3120,
-            "Y": 0,
-            "Z": -5640
-          }
-        },
-        {
-          "arcId": "arc47nr5tr",
-          "Location": {
-            "X": 2400,
-            "Y": 0,
-            "Z": -5640
-          }
+            "X": -53760,
+            "Y": -346.879,
+            "Z": 6226.197
+          },
+          "id": "pinnv8kxaa"
         }
       ],
       "engines": [
@@ -3420,8 +3501,7 @@
           "Z": 0,
           "length": 2400,
           "width": 6000,
-          "height": 4080,
-          "mirror": true
+          "height": 4080
         },
         {
           "id": "enwpijxm6",
@@ -3432,8 +3512,7 @@
           "Z": 0,
           "length": 2400,
           "width": 6000,
-          "height": 4080,
-          "mirror": true
+          "height": 4080
         },
         {
           "id": "engzeq9mq",
@@ -3444,8 +3523,7 @@
           "Z": 0,
           "length": 2400,
           "width": 3120,
-          "height": 2160,
-          "mirror": true
+          "height": 2160
         },
         {
           "id": "enk5o4cub",
@@ -3456,8 +3534,7 @@
           "Z": 0,
           "length": 2400,
           "width": 3120,
-          "height": 2160,
-          "mirror": true
+          "height": 2160
         },
         {
           "id": "en83u3y2t",
@@ -3468,8 +3545,7 @@
           "Z": 0,
           "length": 2400,
           "width": 3120,
-          "height": 2160,
-          "mirror": true
+          "height": 2160
         },
         {
           "id": "en4n3pdll",
@@ -3480,8 +3556,7 @@
           "Z": 0,
           "length": 2400,
           "width": 3120,
-          "height": 2160,
-          "mirror": true
+          "height": 2160
         }
       ],
       "snapshots": [],
@@ -4170,7 +4245,46 @@
         }
       ],
       "base": null,
-      "unit": 2.60869565
+      "unit": 2.60869565,
+      "symmetry": {
+        "on": true,
+        "planes": [
+          {
+            "id": "plxz9nnh8",
+            "on": true,
+            "offset": 0,
+            "skip": [
+              "pinq9kuksn",
+              "pin9mpj088",
+              "pinok2mqjl",
+              "pin458xcq2",
+              "pin823axyz",
+              "pin6vma61o",
+              "pin7xajgjo",
+              "pinlsopwvc",
+              "pinvcdwhol",
+              "pinest1gca",
+              "pinq2sra3c",
+              "pin8pkabw9",
+              "pinxn8te89",
+              "pinjrddazq",
+              "pinwq8hrpr",
+              "pinpr425gz",
+              "pinnnaicn2",
+              "pintghzx9p",
+              "pinq1a0e9o",
+              "pinnv8kxaa",
+              "arc47nr5tr",
+              "arcz09uypl",
+              "arcf94vdgs",
+              "arcz0cy54k"
+            ],
+            "name": "Centreline",
+            "yaw": 90,
+            "pitch": 0
+          }
+        ]
+      }
     }
   ]
 }

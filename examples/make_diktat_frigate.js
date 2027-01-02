@@ -143,6 +143,8 @@ h.pins = [[1, 934, -115], [1, 934, 115], [2, 1052, -152.8], [3, 1052, 152.8]].ma
 h.engines = [G.newEngine({ name: "Main", width: 130, height: 100, length: 140 })];
 
 const P = { format: G.FORMAT, version: G.VERSION, settings: G.defaultSettings(), hulls: [h] };
+// The mirror flags above are this script's shorthand: they become the hull's centreline plane and what's left out of it.
+G.adoptMirrors(h, G.oldMirror);
 const b = G.build(h, P.settings);
 const issues = G.validate(P, new Map([[h.id, b]]));
 const bb = G.boundsOf(b);

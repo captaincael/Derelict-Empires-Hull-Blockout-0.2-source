@@ -49,7 +49,8 @@ points the Hyperborea editor at (it opens `.dehull` files).
   optionally the parts) within a range: *Use* or *Keep* (a new hull). *Snapshots* keep a shape; B flips between
   the selected one and the hull as it is.
 - **Bodies**: lofted bodies beside the main hull, each with its own stations (pods, booms, prongs, nacelles),
-  placed, rotated and mirrored like parts. Each is its own closed shell.
+  placed and rotated like parts. Each is its own closed shell. A station may move sideways (Y) and have its own port
+  profile.
 - **Parts**: boxes, superstructure blocks, wedges, plates, fins, curved fins (bent along an arc), sponsons,
   cylinders (cones, flared nozzles), struts (between two points), rings and arches. *Array* repeats a part along a
   line, round the hull's X axis, or along the top, side or bottom of the hull. An array along the surface can *Fit
@@ -74,10 +75,21 @@ points the Hyperborea editor at (it opens `.dehull` files).
   in a list; Ctrl+A all (not hidden or locked layers). They move, duplicate (Ctrl+D), group and delete (Del) together.
 - **Prefabs**: Ctrl+G bundles the selection (and what's grouped with it) into a prefab: a Library piece, also on the Parts
   and Bodies tabs. Each placed copy is a group of its own; changing one leaves the prefab and other copies alone. A mix of
-  mirrored and unmirrored things (a bridge and its pair of pods) keeps its mirroring and goes on the centreline.
-- **Library**: pieces to drop onto any hull: they snap to the surface, face out of it, and are mirrored off the
-  centreline (Alt: one side). Starter pieces, plus your own prefabs (Ctrl+G, or *→ Library* on a part or body), kept in
-  `hull-blockout-library.json` in the app's user data, for every project.
+  single and twinned things (a bridge and its pair of pods) stays a set and goes on the centreline.
+- **Symmetry**: planes the whole hull follows, in place of a mirror switch on each thing. A hull starts with its
+  centreline; add *Top / bottom*, *Fore / aft* or *Angled* ones (three at most, any yaw, pitch and offset; drag one in
+  the view with Move or Rotate). Parts, bodies, engines and hardpoints off a plane get a twin; what is already its own
+  mirror image stays single. Planes combine: two give four of a thing. M turns it all on or off, and *Planes* above the
+  view shows them on every tab. For the selection: *Leave out* (one side only; listed under each plane, to put back),
+  *Make twins real* (each side its own, to edit apart), *Flip* and *Move onto* the plane. *Join matching pairs* does the
+  reverse for left-out pairs. Things lying across a plane, into their own twin, are named in a warning; dragged near a
+  plane, they snap onto it. *Let the main hull's sides differ* frees the stations from the centreline. Only the
+  centreline shapes the main hull's sections: other planes mirror what's on it.
+- **Library**: pieces to drop onto any hull: they snap to the surface, face out of it, and follow the hull's
+  symmetry (Alt: one side). Starter pieces, plus your own prefabs (Ctrl+G, or *→ Library* on a part or body), kept in
+  `hull-blockout-library.json` in the app's user data, for every project. Sort your own into folders (*+ Folder*; drag pieces in, or pick a piece's *Folder*); the Parts and
+  Bodies tabs show them by folder too. Deleting a folder keeps its pieces. Each has its picture in the list; pick one
+  for a bigger one and its size.
 - **Reference**: an OBJ to trace over (e.g. a converted EVE hull from `Pictures\Eveonline_model_ref`), shown as a
   ghost; EVE or game axes, scale, offset, yaw, flip. *Match this hull's length* lines it up; *Fit the main hull*
   replaces the stations with N cut from it (with profiles). Its cut shows in the profile box. Never exported.
@@ -92,7 +104,7 @@ points the Hyperborea editor at (it opens `.dehull` files).
   clear stretch); greebles get finer on bigger ships. With *tidy* on, what still floats is moved onto the hull and
   what still clips (a bridge sunk into its superstructure) is merged and sanded.
 - **Models** (GLB or glTF, e.g. from Blender): *+ Model…* in Parts imports a file's objects as **mesh parts** (one
-  each, grouped, or merged into one), each where it was in Blender; they move, rotate, stretch (Size), mirror, array,
+  each, grouped, or merged into one), each where it was in Blender; they move, rotate, stretch (Size), array,
   layer and go to the Library like any part. *Use a model…* in the Hull tab (or *+ From model…* under the hull list,
   or *Open* on any GLB that isn't one of ours) makes a model the **main hull** in place of the lofted stations, which
   are kept (*Back to stations* / *Back to the model*); Length, Beam, Height, Hook and Arch still reshape it. On
@@ -102,9 +114,9 @@ points the Hyperborea editor at (it opens `.dehull` files).
   *Reload from file* reads the file again after a change in Blender, keeping placement and stretch. A mesh with
   holes is flagged (open edges): close it for the solver to see it as solid. Draco / meshopt compressed files are
   refused: export with compression off.
-- **Arcs**: as before. On an asymmetric hull hardpoints are placed one by one, not in mirrored pairs.
+- **Arcs**: as before. An arc left out of the symmetry has its hardpoints placed one by one, not in mirrored pairs.
 - **Engines**: one or more, each at the stern of the main hull or of a body, offset in Y and Z from the stern's
-  middle, optionally mirrored.
+  middle; the symmetry gives one off a plane its twin (through a fore / aft plane, facing the other way).
   Sockets `EngineSocket` (the ShipClass's `EngineSocketName`), then `EngineSocket_02`, `_03` ...
 - **Hardpoints**, **Settings**: as before; Settings adds a triangle target per hull class (*Class* in the Hull tab).
   The header and status bar show triangles against it (amber over, red over twice) and the shell count.
@@ -112,8 +124,10 @@ points the Hyperborea editor at (it opens `.dehull` files).
   reference on or off, and a screenshot button.
 
 Files from 0.1 (format 1) open as they were: stations are put bow first and the engine becomes the engines list;
-they save as format 3. Format 2 files open with their engines where they were (a main hull engine's Z is now measured
-from the stern, not from zero); older builds of the tool can't open format 3.
+they save as format 4. Format 2 files open with their engines where they were (a main hull engine's Z is now measured
+from the stern, not from zero); and format 3's mirror
+switches become the centreline plane, with what had no mirror left out of it, so hulls look the same. Older builds of
+the tool can't open format 4.
 
 ### How hardpoints are placed
 
@@ -128,14 +142,17 @@ Every edit re-solves (a few ms to tens of ms):
    other hardpoints' turret volumes (a sphere of *Turret radius*).
 4. **Constraints**: spacing between socket rims, the engine box, socket depth (the hull must be thick enough
    under a flush socket).
-5. **Symmetry**: a hardpoint on the centreline is its own mirror; one off it is placed with its mirror twin (for an
-   arc on the centreline, e.g. Dorsal, the twin counts toward the arc; for a sided arc, e.g. Port, the twin is on
-   the mirrored arc, named Starboard, and Count is per side).
+5. **Symmetry**: a hardpoint on a plane its arc follows is its own mirror; one off it is placed with its twins, or not
+   at all (for an arc on the centreline, e.g. Dorsal, the twin counts toward the arc; for a sided arc, e.g. Port, the
+   twin is on the mirrored arc, named Starboard, and Count is per side). A twin goes to the matching spot, or through
+   planes the hull isn't the same about, to the nearest face there. A pin has its twins too, unless it's left out.
 6. **Order**: pins first, then arcs by priority, then size; each hardpoint takes the best spot left.
 
 The socket is **flush** (the face inset and extruded inward: a square hole with walls and a floor, no booleans)
 when a face is flat enough (*Flatness*) and big enough for the socket plus its rim; otherwise a **platform**
 (a barbette block, sunk into the hull) is raised under it, at a small *Platform penalty* in the score.
+Parts and bodies overlap, so a socket never goes where another shell covers the face, and a pocket deeper than the
+part it's on carries on into the hull beneath: every shell it passes through is opened, and stays closed as a solid.
 
 A socket's frame: Z out of the hull, X toward the arc's centre (in the socket's plane), Y = Z × X; written as an
 Unreal rotator like the game's sockets. Names are `<Arc>_<Type><NN>` (e.g. `DorsalTurret_Ballistic01`), so the
@@ -184,6 +201,7 @@ Designer before exporting into it, or it keeps its own copy. Then pick weapons t
 | `test/shipdesigner.js` | Ship Designer export (`npm test`): new project, update keeping weapons and hand-made sockets, no data errors |
 | `test/gltf-fixture.js` | Writes small GLB / glTF files the way Blender's exporter does, for the import tests |
 | `test/ui.js` | Drives the real app with Playwright (borrowed from the Research Designer's node_modules), exports to a temp folder |
+| `test/symmetry.js` | The Symmetry tab in the real app: planes, leaving out, making real, flipping, pairs |
 | `test/gizmo.js` | Drags the gizmo in the real app: move, rotate, scale, one thing or several, undo |
 | `test/make_icon.js` | Draws `icon.png` / `icon.ico` |
 

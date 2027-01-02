@@ -1,6 +1,6 @@
 {
   "format": "de-hull-blockout",
-  "version": 2,
+  "version": 4,
   "settings": {
     "gridUnit": 911.01,
     "sizeUnits": {
@@ -33,7 +33,8 @@
       "Dreadnought": 6000,
       "Titan": 15000,
       "Other": 3000
-    }
+    },
+    "lastDeships": "C:\\Users\\caele\\OneDrive\\Desktop\\Project\\Derelict Empires\\Derelict_Empires_Ships.deships"
   },
   "hulls": [
     {
@@ -42,7 +43,6 @@
       "sides": 8,
       "notes": "Magino Diktat. Mid-line cruiser, after Ships_MD_sketch_03 'Mid-Line Cruiser 02' B. The underside and stern face aren't in the sketch and are guesses.",
       "class": "Cruiser",
-      "symmetric": true,
       "followSpine": false,
       "stations": [
         {
@@ -148,7 +148,7 @@
           "shape": "custom",
           "pts": [
             [
-              0.4,
+              0.808,
               1
             ],
             [
@@ -244,7 +244,6 @@
           "name": "Dorsal mantle",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": 5636.874,
@@ -256,7 +255,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "stations": [
             {
@@ -416,7 +414,6 @@
           "name": "Bridge pod",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -7515.831,
@@ -428,7 +425,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "stations": [
             {
@@ -588,7 +584,6 @@
           "name": "Bridge windows",
           "kind": "pod",
           "sides": 4,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -438.423,
@@ -600,7 +595,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "stations": [
             {
@@ -676,7 +670,6 @@
           "name": "Tail",
           "kind": "pod",
           "sides": 8,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -22547.492,
@@ -688,7 +681,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "stations": [
             {
@@ -848,7 +840,6 @@
           "name": "Engine pod",
           "kind": "pod",
           "sides": 10,
-          "symmetric": true,
           "followSpine": false,
           "pos": {
             "X": -9520.052,
@@ -860,7 +851,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "stations": [
             {
@@ -993,7 +983,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Detail",
           "group": "",
           "from": {
@@ -1030,7 +1019,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": "",
           "from": {
@@ -1044,30 +1032,6 @@
             "Z": 250.528
           },
           "segments": 6
-        },
-        {
-          "id": "ptj8z0lok",
-          "name": "Merged Shoulder housing",
-          "kind": "mesh",
-          "mesh": "msykna4ml",
-          "pos": {
-            "X": 20512.069,
-            "Y": 0,
-            "Z": 3312.431
-          },
-          "size": {
-            "X": 8455.31,
-            "Y": 3131.597,
-            "Z": 1392.251
-          },
-          "rot": {
-            "Pitch": 0,
-            "Yaw": 0,
-            "Roll": 0
-          },
-          "mirror": false,
-          "layer": "Structure",
-          "group": ""
         },
         {
           "id": "ptc5iy50m",
@@ -1091,7 +1055,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
           "group": ""
         },
@@ -1115,7 +1078,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Detail",
           "group": ""
         },
@@ -1139,7 +1101,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Structure",
           "group": ""
         },
@@ -1165,7 +1126,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": false,
           "layer": "Detail",
           "group": "",
           "radius2": 1,
@@ -1193,7 +1153,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "from": {
@@ -1230,7 +1189,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "from": {
@@ -1267,7 +1225,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -1291,7 +1248,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -1315,7 +1271,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -1326,7 +1281,7 @@
           "pos": {
             "X": 0,
             "Y": 0,
-            "Z": 0
+            "Z": 287
           },
           "size": {
             "X": 1252.638,
@@ -1341,18 +1296,17 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
-          "group": "",
+          "group": "Fins",
           "from": {
             "X": 13027.439,
             "Y": 2881.069,
-            "Z": 501.056
+            "Z": 788.056
           },
           "to": {
             "X": -2004.221,
             "Y": 7014.775,
-            "Z": 375.792
+            "Z": 662.7919999999999
           },
           "segments": 6
         },
@@ -1378,7 +1332,6 @@
             "Yaw": 15.4,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -1404,7 +1357,6 @@
             "Yaw": 15.4,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -1430,7 +1382,6 @@
             "Yaw": 15.4,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -1456,7 +1407,6 @@
             "Yaw": 15.4,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": ""
         },
@@ -1468,21 +1418,20 @@
           "pos": {
             "X": 6983.574,
             "Y": 7359.365,
-            "Z": 155.099
+            "Z": 442.099
           },
           "size": {
             "X": 21232.221,
             "Y": 9707.948,
-            "Z": 1894.672
+            "Z": 3200
           },
           "rot": {
             "Pitch": 0,
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
-          "group": ""
+          "group": "Fins"
         },
         {
           "id": "ptxh2g7z3",
@@ -1492,7 +1441,7 @@
           "pos": {
             "X": 14781.133,
             "Y": 10522.162,
-            "Z": -882.997
+            "Z": -595.997
           },
           "size": {
             "X": 14530.607,
@@ -1504,9 +1453,8 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
-          "group": ""
+          "group": "Fins"
         },
         {
           "id": "ptahhfi3v",
@@ -1515,7 +1463,7 @@
           "pos": {
             "X": 10522.162,
             "Y": 11023.218,
-            "Z": -375.792
+            "Z": -88.79199999999997
           },
           "size": {
             "X": 4008.443,
@@ -1530,9 +1478,8 @@
             "Yaw": -20,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
-          "group": "",
+          "group": "Fins",
           "radius2": 1,
           "segments": 6
         },
@@ -1543,7 +1490,7 @@
           "pos": {
             "X": 8517.941,
             "Y": 6200.561,
-            "Z": 1002.111
+            "Z": 1289.1109999999999
           },
           "size": {
             "X": 5261.082,
@@ -1558,9 +1505,8 @@
             "Yaw": 84,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
-          "group": "",
+          "group": "Fins",
           "radius2": 0,
           "segments": 4
         },
@@ -1571,7 +1517,7 @@
           "pos": {
             "X": 6638.984,
             "Y": 6451.089,
-            "Z": 1002.111
+            "Z": 1289.1109999999999
           },
           "size": {
             "X": 5261.082,
@@ -1586,9 +1532,8 @@
             "Yaw": 84,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
-          "group": "",
+          "group": "Fins",
           "radius2": 0,
           "segments": 4
         },
@@ -1599,7 +1544,7 @@
           "pos": {
             "X": 4760.026,
             "Y": 6018.358,
-            "Z": 1002.111
+            "Z": 1289.1109999999999
           },
           "size": {
             "X": 5261.082,
@@ -1614,9 +1559,8 @@
             "Yaw": 84,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Detail",
-          "group": "",
+          "group": "Fins",
           "radius2": 0,
           "segments": 4
         },
@@ -1627,7 +1571,7 @@
           "pos": {
             "X": 0,
             "Y": 0,
-            "Z": 0
+            "Z": 287
           },
           "size": {
             "X": 313.159,
@@ -1642,18 +1586,17 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
-          "group": "",
+          "group": "Fins",
           "from": {
             "X": 8768.469,
             "Y": 11273.746,
-            "Z": -375.792
+            "Z": -88.79199999999997
           },
           "to": {
             "X": 250.528,
             "Y": 16472.195,
-            "Z": -2129.485
+            "Z": -1842.4850000000001
           },
           "segments": 3
         },
@@ -1677,7 +1620,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": ""
         },
@@ -1703,7 +1645,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": "",
           "from": {
@@ -1740,7 +1681,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Structure",
           "group": "",
           "from": {
@@ -1777,7 +1717,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "from": {
@@ -1814,7 +1753,6 @@
             "Yaw": 0,
             "Roll": 0
           },
-          "mirror": true,
           "layer": "Greebles",
           "group": "",
           "from": {
@@ -1841,39 +1779,8 @@
           "v": 90,
           "size": "Medium_Weapon",
           "type": "Ballistic_Hardpoint",
-          "count": 2,
+          "count": 3,
           "priority": 3,
-          "mirror": false,
-          "enabled": true
-        },
-        {
-          "id": "arclss2p55",
-          "name": "BroadsidePort",
-          "dir": "Port",
-          "yaw": -90,
-          "pitch": 0,
-          "h": 140,
-          "v": 70,
-          "size": "Medium_Weapon",
-          "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 2,
-          "mirror": false,
-          "enabled": true
-        },
-        {
-          "id": "arcx6w63uq",
-          "name": "BroadsideStarboard",
-          "dir": "Starboard",
-          "yaw": 90,
-          "pitch": 0,
-          "h": 140,
-          "v": 70,
-          "size": "Medium_Weapon",
-          "type": "Ballistic_Hardpoint",
-          "count": 1,
-          "priority": 2,
-          "mirror": false,
           "enabled": true
         },
         {
@@ -1885,10 +1792,65 @@
           "h": 270,
           "v": 90,
           "size": "Medium_Weapon",
-          "type": "Missile_Hardpoint",
+          "type": "Ballistic_Hardpoint",
           "count": 1,
           "priority": 1,
-          "mirror": false,
+          "enabled": true
+        },
+        {
+          "id": "arc2880nd2",
+          "name": "Turret",
+          "dir": "Starboard",
+          "yaw": 90,
+          "pitch": 0,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Missile_Hardpoint",
+          "count": 1,
+          "priority": 0,
+          "enabled": true
+        },
+        {
+          "id": "arcipv3ds5",
+          "name": "Turret2",
+          "dir": "Dorsal",
+          "yaw": 0,
+          "pitch": 45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 0,
+          "enabled": true
+        },
+        {
+          "id": "arcrqy26mf",
+          "name": "Turret22",
+          "dir": "Aft",
+          "yaw": 180,
+          "pitch": 0,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 0,
+          "enabled": true
+        },
+        {
+          "id": "arcwtgynh1",
+          "name": "Turret3",
+          "dir": "Ventral",
+          "yaw": 0,
+          "pitch": -45,
+          "h": 270,
+          "v": 90,
+          "size": "Small_Weapon",
+          "type": "Ballistic_Hardpoint",
+          "count": 1,
+          "priority": 0,
           "enabled": true
         }
       ],
@@ -1899,7 +1861,8 @@
             "X": 10271.634,
             "Y": 0,
             "Z": 4008.443
-          }
+          },
+          "id": "pinl10a58j"
         },
         {
           "arcId": "arc1lduudn",
@@ -1907,23 +1870,8 @@
             "X": -24739.61,
             "Y": 0,
             "Z": 3507.387
-          }
-        },
-        {
-          "arcId": "arclss2p55",
-          "Location": {
-            "X": -17536.938,
-            "Y": -4446.867,
-            "Z": 814.215
-          }
-        },
-        {
-          "arcId": "arcx6w63uq",
-          "Location": {
-            "X": -17536.938,
-            "Y": 4446.867,
-            "Z": 814.215
-          }
+          },
+          "id": "pin6wv4ejk"
         },
         {
           "arcId": "arcmvnjiwt",
@@ -1931,6 +1879,88 @@
             "X": 6263.192,
             "Y": 0,
             "Z": -1816.326
+          },
+          "id": "pinzbgrqrd"
+        },
+        {
+          "id": "pinn2lbg48",
+          "arcId": "arc2880nd2",
+          "Location": {
+            "X": 2842.711,
+            "Y": 8759.118,
+            "Z": 457.677
+          }
+        },
+        {
+          "id": "pincgxzgfm",
+          "arcId": "arc2880nd2",
+          "Location": {
+            "X": 6179.082,
+            "Y": 8837.438,
+            "Z": 437.813
+          }
+        },
+        {
+          "id": "pini6bwrd5",
+          "arcId": "arc2880nd2",
+          "Location": {
+            "X": 9855.971,
+            "Y": 8653.25,
+            "Z": 484.603
+          }
+        },
+        {
+          "id": "pini76et43",
+          "arcId": "arc2880nd2",
+          "Location": {
+            "X": 13651.786,
+            "Y": 5677.796,
+            "Z": 1238.389
+          }
+        },
+        {
+          "id": "pini60jqso",
+          "arcId": "arcipv3ds5",
+          "Location": {
+            "X": 6346.011,
+            "Y": -2533.162,
+            "Z": 3636.04
+          }
+        },
+        {
+          "id": "pin00t10uc",
+          "arcId": "arcipv3ds5",
+          "Location": {
+            "X": 6290.413,
+            "Y": 2746.079,
+            "Z": 3507.493
+          }
+        },
+        {
+          "id": "pinhfirpfv",
+          "arcId": "arcrqy26mf",
+          "Location": {
+            "X": -17708.785,
+            "Y": -77.397,
+            "Z": 5830.759
+          }
+        },
+        {
+          "id": "pinxj3rtj0",
+          "arcId": "arcwtgynh1",
+          "Location": {
+            "X": -10034.165,
+            "Y": -147.266,
+            "Z": -1521.834
+          }
+        },
+        {
+          "id": "pintbtocgs",
+          "arcId": "arcwtgynh1",
+          "Location": {
+            "X": 15186.878,
+            "Y": -227.128,
+            "Z": -1834.818
           }
         }
       ],
@@ -1944,8 +1974,7 @@
           "Z": 0,
           "length": 4555.048,
           "width": 4099.544,
-          "height": 2733.029,
-          "mirror": false
+          "height": 2733.029
         },
         {
           "id": "enzklbnai",
@@ -1956,8 +1985,7 @@
           "Z": 0,
           "length": 3644.039,
           "width": 3416.287,
-          "height": 3416.287,
-          "mirror": true
+          "height": 3416.287
         }
       ],
       "snapshots": [],
@@ -2298,305 +2326,6 @@
             "Z": 278.3
           },
           "tris": 28,
-          "open": 0
-        },
-        {
-          "id": "msykna4ml",
-          "name": "Merged Shoulder housing",
-          "V": [
-            -185.62,
-            68.75,
-            -24.44,
-            144.38,
-            68.75,
-            -24.44,
-            144.38,
-            51.86,
-            -24.44,
-            114.13,
-            51.86,
-            -24.44,
-            114.13,
-            30.64,
-            -24.44,
-            144.38,
-            30.64,
-            -24.44,
-            144.38,
-            -30.64,
-            -24.44,
-            114.13,
-            -30.64,
-            -24.44,
-            114.13,
-            -51.86,
-            -24.44,
-            144.38,
-            -51.86,
-            -24.44,
-            144.38,
-            -68.75,
-            -24.44,
-            -185.62,
-            -68.75,
-            -24.44,
-            -169.12,
-            -51.56,
-            30.56,
-            94.88,
-            -51.56,
-            30.56,
-            94.88,
-            51.56,
-            30.56,
-            -169.12,
-            51.56,
-            30.56,
-            143.08,
-            -54.35,
-            -23,
-            129.47,
-            -54.35,
-            -7.88,
-            122.66,
-            -41.25,
-            -0.31,
-            129.47,
-            -28.15,
-            -7.87,
-            143.08,
-            -28.15,
-            -23,
-            143.08,
-            28.15,
-            -23,
-            129.47,
-            28.15,
-            -7.87,
-            122.66,
-            41.25,
-            -0.31,
-            129.47,
-            54.35,
-            -7.87,
-            143.08,
-            54.35,
-            -23,
-            185.63,
-            54.35,
-            -7.87,
-            185.63,
-            41.25,
-            -0.31,
-            185.63,
-            28.15,
-            -7.87,
-            185.63,
-            28.15,
-            -23,
-            114.13,
-            41.25,
-            -30.56,
-            185.63,
-            41.25,
-            -30.56,
-            185.63,
-            54.35,
-            -23,
-            185.63,
-            -54.35,
-            -7.87,
-            185.63,
-            -41.25,
-            -0.31,
-            185.63,
-            -28.15,
-            -7.87,
-            185.63,
-            -28.15,
-            -23,
-            185.63,
-            -41.25,
-            -30.56,
-            114.13,
-            -41.25,
-            -30.56,
-            185.63,
-            -54.35,
-            -23
-          ],
-          "faces": [
-            [
-              0,
-              1,
-              2,
-              3,
-              4,
-              5,
-              6,
-              7,
-              8,
-              9,
-              10,
-              11
-            ],
-            [
-              12,
-              13,
-              14,
-              15
-            ],
-            [
-              12,
-              11,
-              10,
-              13
-            ],
-            [
-              13,
-              10,
-              9,
-              16,
-              17,
-              18,
-              19,
-              20,
-              6,
-              5,
-              21,
-              22,
-              23,
-              24,
-              25,
-              2,
-              1,
-              14
-            ],
-            [
-              14,
-              1,
-              0,
-              15
-            ],
-            [
-              15,
-              0,
-              11,
-              12
-            ],
-            [
-              26,
-              24,
-              23,
-              27
-            ],
-            [
-              27,
-              23,
-              22,
-              28
-            ],
-            [
-              28,
-              22,
-              21,
-              29
-            ],
-            [
-              29,
-              21,
-              5,
-              4,
-              30,
-              31
-            ],
-            [
-              25,
-              32,
-              31,
-              30,
-              3,
-              2
-            ],
-            [
-              32,
-              25,
-              24,
-              26
-            ],
-            [
-              32,
-              26,
-              27,
-              28,
-              29,
-              31
-            ],
-            [
-              3,
-              30,
-              4
-            ],
-            [
-              17,
-              33,
-              34,
-              18
-            ],
-            [
-              18,
-              34,
-              35,
-              19
-            ],
-            [
-              19,
-              35,
-              36,
-              20
-            ],
-            [
-              20,
-              36,
-              37,
-              38,
-              7,
-              6
-            ],
-            [
-              39,
-              16,
-              9,
-              8,
-              38,
-              37
-            ],
-            [
-              16,
-              39,
-              33,
-              17
-            ],
-            [
-              7,
-              38,
-              8
-            ],
-            [
-              33,
-              39,
-              37,
-              36,
-              35,
-              34
-            ]
-          ],
-          "size": {
-            "X": 371.25,
-            "Y": 137.5,
-            "Z": 61.13
-          },
-          "tris": 232,
           "open": 0
         },
         {
@@ -3903,7 +3632,35 @@
         }
       ],
       "base": null,
-      "unit": 22.7752443
+      "unit": 22.7752443,
+      "symmetry": {
+        "on": true,
+        "planes": [
+          {
+            "id": "pljpjd4wk",
+            "on": true,
+            "offset": 0,
+            "skip": [
+              "pinl10a58j",
+              "pin6wv4ejk",
+              "pinzbgrqrd",
+              "ptod0cdor",
+              "arc1lduudn",
+              "arcmvnjiwt"
+            ],
+            "name": "Centreline",
+            "yaw": 90,
+            "pitch": 0
+          }
+        ]
+      },
+      "shipDesigner": {
+        "deships": "C:\\Users\\caele\\OneDrive\\Desktop\\Project\\Derelict Empires\\Derelict_Empires_Ships.deships",
+        "ship": "Diktat_Mid_Line_Cruiser_02B",
+        "open": false,
+        "sidecar": false
+      },
+      "exportPath": "C:\\Users\\caele\\OneDrive\\Desktop\\Project\\Derelict Empires\\Derelict_Empires_Hyperborea\\Derelict_Empires\\Content\\assets\\Meshes\\Ship_Meshes\\Diktat_Mid_Line_Cruiser_02B\\Diktat_Mid_Line_Cruiser_02B.glb"
     }
   ]
 }

@@ -113,6 +113,8 @@ h.engines = [
 ];
 
 const P = { format: G.FORMAT, version: G.VERSION, settings: G.defaultSettings(), hulls: [h] };
+// The mirror flags above are this script's shorthand: they become the hull's centreline plane and what's left out of it.
+G.adoptMirrors(h, G.oldMirror);
 const b = G.build(h, P.settings);
 const issues = G.validate(P, new Map([[h.id, b]]));
 console.log(`${h.name}: ${b.tris.length} tris (target ${b.budget}) · ${b.shells} shells · engines ${b.engines.map((e) => e.Name)}`);

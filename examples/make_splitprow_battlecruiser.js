@@ -129,6 +129,8 @@ solid("Bridge strut", [[345, 60, 55], [395, 60, 55], [395, 72, 55], [345, 72, 55
 // ---------------------------------------------------------------- weapons where the pictures have turrets, and the drives
 const S = Object.assign(G.defaultSettings(), { gridUnit: 320, spacing: 150, sampleStep: 460 });
 const arc = (name, dir, o) => { const a = G.newArc(name, dir, Object.assign({ count: 1, mirror: false }, o)); h.arcs.push(a); return a; };
+// The mirror flags above are this script's shorthand: they become the hull's centreline plane and what's left out of it.
+G.adoptMirrors(h, G.oldMirror);
 const scene = G.makeScene(G.buildFaces(h));
 // a pin lies on the hull: drop it onto whatever is there, from above or below
 const pin = (a, x, y, s) => h.pins.push({ arcId: a.id, Location: V(x, y, s * (300 - G.rayHit(scene, [(x - 500) * K, y * K, s * 300 * K], [0, 0, -s]) / K)) });
@@ -147,6 +149,7 @@ h.engines = [
 ];
 
 const proj = { format: G.FORMAT, version: G.VERSION, settings: S, hulls: [h] };
+G.adoptMirrors(h); // the arcs and engines
 const b = G.build(h, S), issues = G.validate(proj, new Map([[h.id, b]]));
 console.log(`${h.name}: ${b.tris.length} tris (target ${b.budget}) · ${b.shells} shells · ${b.engines.length} engine sockets`);
 for (const p of b.hardpoints) console.log(" ", p.name, p.mode, p.pos.map((v, i) => Math.round(v / K) + (i ? 0 : 500)).join(","), `sees ${Math.round(p.coverage * 100)}%`);

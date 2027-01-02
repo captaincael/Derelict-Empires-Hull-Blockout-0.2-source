@@ -10,7 +10,7 @@ import { TransformControls } from "../vendor/three/examples/jsm/controls/Transfo
 const G = window.Geom, U = window.Scale;
 const T = (p) => new THREE.Vector3(p[0], p[2], p[1]);
 const fromT = (v) => [v.x, v.z, v.y];
-const COL = { hull: 0x8a929c, body: 0x8f97a1, part: 0x949ba6, platform: 0x9b927f, socket: 0x24272c, edge: 0x15181c, station: 0x5aa2ff, bodyStation: 0x7bd88f, sel: 0xffd166, engine: 0xe58a3a, pin: 0xff6ad5, ref: 0x9fc6ff, pt: 0xffffff, dim: 0xe8edf3, compare: 0xc79bff };
+const COL = { hull: 0x8a929c, body: 0x8f97a1, part: 0x949ba6, platform: 0x9b927f, socket: 0x24272c, edge: 0x15181c, station: 0x5aa2ff, bodyStation: 0x7bd88f, sel: 0xffd166, engine: 0xe58a3a, pin: 0xff6ad5, ref: 0x9fc6ff, plane: 0x6fe0d2, pt: 0xffffff, dim: 0xe8edf3, compare: 0xc79bff };
 const TYPE_COL = { Ballistic_Hardpoint: 0xe0b341, Missile_Hardpoint: 0xe5605f, Energy_Hardpoint: 0x4fc3f7, Hybrid_Hardpoint: 0xb388ff, Composite_Hardpoint: 0x7bd88f };
 const TINTS = { Gold: 0xc9a54a, Steel: 0x7f93a8, Verdigris: 0x5f9c8a, Rust: 0xa9654a, Bone: 0xd8cfbd };
 const heatColor = (v) => {
@@ -57,7 +57,7 @@ class Viewer {
     this.ray.params.Line = { threshold: 6 };
     this.pickables = [];
     this.ctx = {};
-    this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, ref: true, look: "shaded", tint: "Steel", ortho: false, dims: true, compare: "", hidden: {}, locked: {} };
+    this.opts = { wire: false, arcs: true, heat: false, stations: true, labels: true, hardpoints: true, planes: false, ref: true, look: "shaded", tint: "Steel", ortho: false, dims: true, compare: "", hidden: {}, locked: {} };
     // Ctrl/Shift+click selects, also what's behind the gizmo's handles.
     host.addEventListener("pointerdown", (e) => { this.ptr0 = this.ptr = [e.clientX, e.clientY]; this.gizmo.enabled = !(e.ctrlKey || e.metaKey || e.shiftKey); }, true);
     window.addEventListener("pointermove", (e) => { this.ptr = [e.clientX, e.clientY]; this.gizmo.setRotationSnap(this.snap.on !== e.shiftKey ? (this.snap.deg * Math.PI) / 180 : null); }, true);
@@ -167,7 +167,7 @@ class Viewer {
     if (!meshOnly) { this.clear(this.overlay); this.labels.innerHTML = ""; this.labelList = []; this.dimLabels = []; }
     this.pickables = this.pickables.filter((o) => meshOnly && o.userData.kind !== "surface");
     this.showRef(this.ctx && this.ctx.refTris);
-    if (!hull || !b) { this.showDims(null); this.gizmo.detach(); return; }
+    if (!hull || !b) { this.showDims(null); this.showPlanes(null); this.gizmo.detach(); return; }
     const mesh = this.meshOf(b, heat, look, this.opts.hidden);
     this.root.add(mesh); this.pickables.push(mesh); this.mesh = mesh;
     // --- edges: the face outlines (not the triangles), and socket rims
@@ -188,6 +188,7 @@ class Viewer {
     this.grid.position.set(0, bb.min.y - 40 * kk, 0);
     this.bounds = bb;
     this.showDims(b, sil);
+    this.showPlanes(hull, sil);
     if (meshOnly) { this.refreshStations(hull); return; }
     if (sil) { this.gizmo.detach(); return; }
     // --- stations: rings of the main hull and every body; handles for the ones being edited
@@ -199,11 +200,14 @@ class Viewer {
     let attached = this.attachedStation;
     if (part || body) {
       const all = new Set(this.sel.ids || [this.sel.id]), pf = b.faces.filter((f) => all.has(f.part) || all.has(f.body)); // everything selected
-      const op = [];
-      for (const f of pf) for (let i = 0; i < f.pts.length; i++) { const a = f.pts[i], q = f.pts[(i + 1) % f.pts.length]; op.push(a[0], a[2], a[1], q[0], q[2], q[1]); }
-      const og = new THREE.BufferGeometry(); og.setAttribute("position", new THREE.Float32BufferAttribute(op, 3));
-      const ol = new THREE.LineSegments(og, new THREE.LineBasicMaterial({ color: COL.sel, depthTest: false, transparent: true }));
-      ol.renderOrder = 4; this.overlay.add(ol);
+      for (const twin of [false, true]) { // (their twins fainter)
+        const op = [];
+        for (const f of pf) if (!!f.mirrored === twin) for (let i = 0; i < f.pts.length; i++) { const a = f.pts[i], q = f.pts[(i + 1) % f.pts.length]; op.push(a[0], a[2], a[1], q[0], q[2], q[1]); }
+        if (!op.length) continue;
+        const og = new THREE.BufferGeometry(); og.setAttribute("position", new THREE.Float32BufferAttribute(op, 3));
+        const ol = new THREE.LineSegments(og, new THREE.LineBasicMaterial({ color: twin ? COL.plane : COL.sel, depthTest: false, transparent: true, opacity: twin ? 0.5 : 1 }));
+        ol.renderOrder = 4; this.overlay.add(ol);
+      }
       const layer = part ? part.layer : body.layer;
       if (!this.opts.locked[layer]) {
         const at = part ? (part.kind === "strut" ? part.from : part.pos) : body.pos;
@@ -214,6 +218,16 @@ class Viewer {
         this.attach(anchor, { kind: part ? "part" : "body", id: (part || body).id }, { x: true, y: true, z: true });
         attached = true;
       }
+    }
+    // --- the symmetry plane being edited
+    const pl = !attached && this.ctx.planeEdit && G.symmetryOf(hull).planes.find((p) => p.id === this.ctx.plane);
+    if (pl) {
+      const { n, u, v, c } = this.planeFrame(pl), anchor = new THREE.Object3D();
+      anchor.position.copy(T(c)); anchor.quaternion.set(...G.quatFromMatrix(G.Axes.swap(G.matCols(n, u, v))));
+      this.overlay.add(anchor);
+      const turn = this.gizmoMode === "rotate";
+      this.attach(anchor, { kind: "plane", id: pl.id }, { x: !turn, y: turn, z: turn });
+      attached = true;
     }
     if (!attached) this.gizmo.detach();
     // --- engine keep-outs
@@ -310,6 +324,27 @@ class Viewer {
       }
     }
   }
+  // A symmetry plane's axes (n out of it; n, u, v right-handed as the game's axes are written) and the spot on it nearest
+  // the hull's middle.
+  planeFrame(pl) {
+    const n = G.planeNormal(pl), u = G.norm(G.cross(Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], n)), v = G.cross(n, u), mid = fromT(this.bounds.getCenter(new THREE.Vector3()));
+    return { n, u, v, c: G.sub(mid, G.mul(n, G.planeDist(pl, mid))) };
+  }
+  // The symmetry planes as sheets through the hull: on the Symmetry tab, or with Planes ticked.
+  showPlanes(hull, sil) {
+    if (!this.planeGroup) { this.planeGroup = new THREE.Group(); this.scene.add(this.planeGroup); }
+    this.clear(this.planeGroup);
+    if (!hull || sil || !(this.opts.planes || (this.ctx && this.ctx.planes))) return;
+    const size = fromT(this.bounds.getSize(new THREE.Vector3())), pad = 30 * this.k;
+    for (const pl of G.activePlanes(hull)) {
+      const { u, v, c } = this.planeFrame(pl), on = this.ctx.plane === pl.id, reach = (a) => a.reduce((s, x, i) => s + (Math.abs(x) * size[i]) / 2, pad), ru = reach(u), rv = reach(v);
+      const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => T(G.add(c, G.add(G.mul(u, a * ru), G.mul(v, b * rv)))));
+      const g = new THREE.BufferGeometry().setFromPoints([q[0], q[1], q[2], q[0], q[2], q[3]]);
+      const sheet = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: COL.plane, transparent: true, opacity: on ? 0.13 : 0.06, side: THREE.DoubleSide, depthWrite: false })); sheet.renderOrder = 3;
+      const rim = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(q), new THREE.LineBasicMaterial({ color: COL.plane, transparent: true, opacity: on ? 0.9 : 0.4 })); rim.renderOrder = 3;
+      this.planeGroup.add(sheet, rim);
+    }
+  }
   // The reference OBJ as a translucent ghost (cached: rebuilt only when its transform changes).
   showRef(rt) {
     const want = rt && rt.visible !== false && this.opts.ref ? rt : null;
@@ -327,9 +362,9 @@ class Viewer {
   }
   attach(obj, target, axes) {
     this.dragTarget = target;
-    const mode = target.kind === "part" || target.kind === "body" ? this.gizmoMode : "move";
+    const mode = target.kind === "part" || target.kind === "body" ? this.gizmoMode : target.kind === "plane" && this.gizmoMode === "rotate" ? "rotate" : "move";
     this.gizmo.setMode({ move: "translate", rotate: "rotate", scale: "scale" }[mode]);
-    this.gizmo.setSpace(mode === "move" ? "world" : "local");
+    this.gizmo.setSpace(mode === "move" && target.kind !== "plane" ? "world" : "local"); // (a plane slides along its own facing)
     this.gizmo.attach(obj);
     this.gizmo.showX = axes.x; this.gizmo.showY = axes.y; this.gizmo.showZ = axes.z;
   }
@@ -373,12 +408,12 @@ class Viewer {
   arcFan(h, color, on) {
     const a = this.hull.arcs.find((x) => x.id === h.arcId);
     if (!a) return;
-    const yaw0 = h.mirrored ? -a.yaw : a.yaw, H = Math.min(360, a.h), V = Math.min(180, a.v);
+    const yaw0 = h.aim.yaw, H = Math.min(360, a.h), V = Math.min(180, a.v);
     const R = Math.max(80 * this.k, h.side * 3);
     const nh = Math.max(2, Math.ceil(H / 10) + 1), nv = Math.max(2, Math.ceil(V / 10) + 1);
     const pts = [], idx = [];
     for (let i = 0; i < nh; i++) for (let j = 0; j < nv; j++) {
-      const yaw = yaw0 - H / 2 + (H * i) / (nh - 1), pitch = Math.max(-90, Math.min(90, a.pitch - V / 2 + (V * j) / (nv - 1)));
+      const yaw = yaw0 - H / 2 + (H * i) / (nh - 1), pitch = Math.max(-90, Math.min(90, h.aim.pitch - V / 2 + (V * j) / (nv - 1)));
       const d = G.dirFromYawPitch(yaw, pitch), p = G.add(h.turret, G.mul(d, R));
       pts.push(p[0], p[2], p[1]);
     }
@@ -459,21 +494,37 @@ class Viewer {
     return c.toDataURL("image/png");
   }
   // A small picture of a hull (variations): its own scene and an offscreen renderer, three-quarter view.
-  thumbnail(hull, b, w = 220, h = 150) {
+  // piece: a library piece: always shaded, with its edges drawn, whatever the view's own look and layers.
+  thumbnail(hull, b, w = 220, h = 150, piece = false) {
     if (!this.thumbR) { this.thumbR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); }
-    const R = this.thumbR; R.setSize(w, h); R.setClearColor(this.opts.look === "silhouette" ? 0xffffff : 0x1b1e22);
+    const R = this.thumbR; R.setSize(w, h); R.setClearColor(!piece && this.opts.look === "silhouette" ? 0xffffff : piece ? 0x39414b : 0x1b1e22);
     const sc = new THREE.Scene();
     sc.add(new THREE.HemisphereLight(0xdfe8ff, 0x30281f, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 2, 1.4); sc.add(sun);
-    const m = this.meshOf(b, null, this.opts.look === "silhouette" ? "silhouette" : this.opts.look, this.opts.hidden);
+    const m = this.meshOf(b, null, piece ? "shaded" : this.opts.look, piece ? null : this.opts.hidden);
     sc.add(m);
-    const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3()), r = Math.max(100, bb.getSize(new THREE.Vector3()).length() * 0.5);
-    const cam = new THREE.PerspectiveCamera(32, w / h, Math.max(1, r / 500), Math.max(400000, r * 20));
+    let lines = null;
+    if (piece) {
+      m.material.wireframe = false;
+      const ep = []; for (const f of b.faces) for (let i = 0; i < f.pts.length; i++) { const a = f.pts[i], q = f.pts[(i + 1) % f.pts.length]; ep.push(a[0], a[2], a[1], q[0], q[2], q[1]); }
+      const eg = new THREE.BufferGeometry(); eg.setAttribute("position", new THREE.Float32BufferAttribute(ep, 3));
+      lines = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: COL.edge })); sc.add(lines);
+    }
+    const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3()), r = Math.max(piece ? 1 : 100, bb.getSize(new THREE.Vector3()).length() * 0.5);
+    const cam = new THREE.PerspectiveCamera(32, w / h, Math.max(piece ? 0.01 : 1, r / 500), Math.max(piece ? 100 : 400000, r * 20));
     cam.position.copy(c).add(new THREE.Vector3(0.75, 0.5, 0.85).normalize().multiplyScalar(r / Math.tan((32 * Math.PI) / 360) * 1.05));
     cam.lookAt(c);
+    if (piece) for (let k = 0; k < 3; k++) { // fill the picture: a long thin piece is far smaller than the ball around it
+      cam.updateMatrixWorld(true);
+      const at = m.geometry.attributes.position, v = new THREE.Vector3(), lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).project(cam); lo[0] = Math.min(lo[0], v.x); hi[0] = Math.max(hi[0], v.x); lo[1] = Math.min(lo[1], v.y); hi[1] = Math.max(hi[1], v.y); }
+      const d = cam.position.distanceTo(c), half = Math.tan((16 * Math.PI) / 180) * d, move = new THREE.Vector3((((lo[0] + hi[0]) / 2) * half * w) / h, ((lo[1] + hi[1]) / 2) * half, 0).applyQuaternion(cam.quaternion);
+      const f = Math.max(0.15, (Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2) * 1.12);
+      const back = cam.position.clone().sub(c).multiplyScalar(f); c.add(move); cam.position.copy(c).add(back);
+    }
     R.render(sc, cam);
     const url = R.domElement.toDataURL("image/png");
-    m.geometry.dispose(); m.material.dispose();
+    m.geometry.dispose(); m.material.dispose(); if (lines) { lines.geometry.dispose(); lines.material.dispose(); }
     return url;
   }
 }

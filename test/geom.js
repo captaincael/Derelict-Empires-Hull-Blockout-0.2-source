@@ -62,14 +62,14 @@ const vol = (tris) => tris.reduce((s, t) => s + G.dot(t.a, G.cross(t.b, t.c)) / 
   const { h, S } = fresh();
   const b = G.build(h, S);
   ok(!b.problems.length, "default frigate places every arc: " + JSON.stringify(b.problems));
-  const want = h.arcs.reduce((s, a) => s + a.count * (a.mirror && !G.selfSymmetric(a) ? 2 : 1), 0);
+  const want = h.arcs.reduce((s, a) => s + G.arcWant(h, a), 0);
   ok(b.hardpoints.length === want, `hardpoint count matches the arcs (${b.hardpoints.length}/${want})`);
   // Sockets: Z out of the surface, X toward the arc's centre, a proper rotation.
   for (const hp of b.hardpoints) {
     const m = G.Axes.rotatorToMatrix(hp.socket.Rotation);
     const X = [m[0][0], m[1][0], m[2][0]], Z = [m[0][2], m[1][2], m[2][2]];
     ok(G.dot(Z, hp.n) > 0.999, `${hp.name}: socket Z is the surface normal`);
-    const a = h.arcs.find((x) => x.id === hp.arcId), c = G.arcCentre(hp.mirrored ? Object.assign({}, a, { yaw: -a.yaw }) : a);
+    const a = h.arcs.find((x) => x.id === hp.arcId), c = G.arcCentre(hp.aim);
     const proj = G.norm(G.sub(c, G.mul(hp.n, G.dot(c, hp.n))));
     if (G.len(G.sub(c, G.mul(hp.n, G.dot(c, hp.n)))) > 0.2) ok(G.dot(X, proj) > 0.999, `${hp.name}: socket X toward the arc`);
   }
@@ -101,7 +101,7 @@ const vol = (tris) => tris.reduce((s, t) => s + G.dot(t.a, G.cross(t.b, t.c)) / 
 // --- spatial awareness: a tall block in front of the dorsal turret's spot cuts its coverage
 {
   const { h, S } = fresh();
-  h.arcs = [G.newArc("Fwd", "Forward", { h: 60, v: 30, count: 1, mirror: false, size: "Small_Weapon" })];
+  h.arcs = [G.newArc("Fwd", "Forward", { h: 60, v: 30, count: 1, size: "Small_Weapon" })];
   h.pins = [];
   const faces = G.buildFaces(h);
   const top = faces.find((f) => f.key === "s2f7");
@@ -114,6 +114,43 @@ const vol = (tris) => tris.reduce((s, t) => s + G.dot(t.a, G.cross(t.b, t.c)) / 
   h.pins = [];
   const b = G.build(h, S);
   ok(b.hardpoints[0].coverage > c0 && b.hardpoints[0].pos[0] > top.c[0] + 60, `unpinned, the solver finds a clearer spot ahead of the block (${Math.round(b.hardpoints[0].coverage * 100)}%)`);
+}
+
+// --- sockets among overlapping shells: open all the way down, whatever else is there
+{
+  const fs = require("fs"), path = require("path");
+  // closed, where shells may share an edge or a wall: each edge is used as often one way as the other
+  const balanced = (tris) => {
+    const key = (p) => p.map((x) => Math.round(x * 100)).join(","), m = new Map();
+    for (const t of tris) { const q = [t.a, t.b, t.c].map(key); q.forEach((a, i) => { const b = q[(i + 1) % 3]; if (a !== b) { const k = a < b ? a + "|" + b : b + "|" + a; m.set(k, (m.get(k) || 0) + (a < b ? 1 : -1)); } }); }
+    return [...m.values()].every((v) => v === 0);
+  };
+  const file = (n) => G.load(fs.readFileSync(path.join(__dirname, "../examples", n), "utf8"));
+  // how much of a socket's mouth is open to its floor, looking down into the finished mesh
+  const openness = (b, x, S) => {
+    const flat = [], mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const t of b.tris) for (const p of [t.a, t.b, t.c]) { flat.push(...p); p.forEach((v, i) => { mn[i] = Math.min(mn[i], v); mx[i] = Math.max(mx[i], v); }); }
+    const g = [{ flat: Float64Array.from(flat), n: b.tris.length, mn, mx }], s = x.side;
+    let n = 0, all = 0; // the rays keep off the floor's diagonal: one right down a seam can slip through
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+      const o = G.add(x.pos, G.add(G.add(G.mul(x.axes.X, (i + 0.07) * s * 0.15), G.mul(x.axes.Y, j * s * 0.15)), G.mul(x.n, s * 0.3)));
+      all++; if (Math.abs(G.rayHit(g, o, G.mul(x.n, -1), s * 3) - s * (0.3 + S.socketDepth)) < 0.02 * s) n++;
+    }
+    return n / all;
+  };
+  for (const n of ["Reference Test - Split Prow Battlecruiser.dehull", "Derelict Empires - Fleet Concepts.dehull"]) {
+    const P = file(n);
+    for (const h of P.hulls) {
+      const b = G.build(h, P.settings), bad = b.hardpoints.filter((x) => openness(b, x, P.settings) < 1).map((x) => x.name);
+      ok(b.hardpoints.length > 0 && !bad.length, `${h.name}: every socket is open to its floor${bad.length ? " (not " + bad.join(", ") + ")" : ""}`);
+      ok(balanced(b.tris), `${h.name}: still closed with its sockets cut`);
+      if (/Split/.test(h.name)) ok(b.hardpoints.filter((x) => x.pinned).every((x) => x.mode === "flush"), "a pin on a thin part over the hull sits flush, not on a platform");
+    }
+  }
+  const sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
+  const outer = sq(0, 0, 100), holes = [sq(-60, 0, 10), sq(-20, 30, 8), sq(-20, -30, 8), sq(50, 0, 10)], all = outer.concat(...holes);
+  const area = G.triangulate(outer, holes).reduce((n, t) => n + G.area2(t.map((i) => all[i])) , 0), area1 = (q) => Math.abs(G.area2(q));
+  ok(near(Math.abs(area), area1(outer) - holes.reduce((n, q) => n + area1(q), 0), 1e-6), "a face takes four sockets");
 }
 
 // --- platforms when nothing is flat enough
@@ -130,7 +167,7 @@ const vol = (tris) => tris.reduce((s, t) => s + G.dot(t.a, G.cross(t.b, t.c)) / 
 {
   const { P, h, S } = fresh();
   const a = h.arcs.find((x) => x.name === "DorsalTurret");
-  h.pins.push({ arcId: a.id, Location: { X: -400, Y: 0, Z: 200 } });
+  h.pins.push(G.newPin(a.id, [-400, 0, 200]));
   const b = G.build(h, S);
   const pinned = b.hardpoints.filter((x) => x.pinned);
   ok(pinned.length === 1 && Math.abs(pinned[0].base[0] + 400) < 10 && Math.abs(pinned[0].base[1]) < 1 && pinned[0].base[2] < 200, "a pin snaps onto the hull below it");
@@ -211,7 +248,7 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
   const P = G.load(JSON.stringify(v1)), h = P.hulls[0];
   ok(P.version === G.VERSION && h.stations.map((s) => s.id).join("") === "bca", "a version 1 hull's stations are put bow first");
   ok(h.engines.length === 1 && h.engines[0].Z === 5 && !h.engine, "its engine becomes the engines list");
-  ok(JSON.stringify(h.style) === JSON.stringify(G.STYLE_NEUTRAL) && h.symmetric === true && Array.isArray(h.bodies), "new fields get their defaults");
+  ok(JSON.stringify(h.style) === JSON.stringify(G.STYLE_NEUTRAL) && h.symmetry.planes.length === 1 && G.isCentre(h.symmetry.planes[0]) && Array.isArray(h.bodies), "new fields get their defaults");
   const b = G.build(h, P.settings);
   ok(b.engine.Name === "EngineSocket" && b.engine.Location.X === -600 && b.engine.Location.Z === 5, "EngineSocket where version 1 put it");
   ok(JSON.stringify(G.load(G.save(P))) === JSON.stringify(P), "a migrated project round-trips");
@@ -275,7 +312,7 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
 // --- bodies
 {
   const { h, S } = fresh();
-  h.bodies.push(G.newBody("pod", { X: -100, Y: 260, Z: 0 }), G.newBody("prong"), Object.assign(G.newBody("boom", { X: -200, Y: 0, Z: -200 }), { mirror: true }));
+  h.bodies.push(G.newBody("pod", { X: -100, Y: 260, Z: 0 }), G.newBody("prong"), G.newBody("boom", { X: -200, Y: 0, Z: -200 }));
   const faces = G.buildFaces(h);
   const pods = faces.filter((f) => f.src === "body");
   const groups = new Map(); for (const f of pods) { const k = f.body + (f.mirrored ? "m" : ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f.pts); }
@@ -313,7 +350,7 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
 // --- asymmetric hulls
 {
   const { h, S } = fresh();
-  h.symmetric = false;
+  G.setFollow(h, [G.HULL_ID, ...h.arcs.map((a) => a.id)], false);
   h.stations[2].y = 60;
   h.stations[3].ptsPort = G.halfProfile(h.stations[3], 8).map(([y, z]) => [y * 0.5, z]);
   const lf = G.loftFaces(h);
@@ -322,13 +359,13 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
   ok(Math.max(...ys) + Math.min(...ys) > 20, "it is wider to starboard than to port");
   const b = G.build(h, S);
   const want = h.arcs.reduce((s, a) => s + a.count, 0);
-  ok(b.hardpoints.length === want && !b.hardpoints.some((x) => x.mirrored), `hardpoints aren't paired on an asymmetric hull (${b.hardpoints.length}/${want})`);
+  ok(b.hardpoints.length === want && !b.hardpoints.some((x) => x.mirrored), `arcs left out of the symmetry aren't paired (${b.hardpoints.length}/${want})`);
 }
 
 // --- engines
 {
   const { h, S } = fresh();
-  h.engines.push(G.newEngine({ name: "Side", Y: 90, Z: -40, width: 60, height: 60, mirror: true }));
+  h.engines.push(G.newEngine({ name: "Side", Y: 90, Z: -40, width: 60, height: 60 }));
   const b = G.build(h, S);
   ok(b.engines.map((e) => e.Name).join(",") === "EngineSocket,EngineSocket_02,EngineSocket_03", "engine sockets: EngineSocket, then _02, _03");
   ok(b.engines[1].Location.Y === 90 && b.engines[2].Location.Y === -90, "a mirrored engine gets its twin");
@@ -396,7 +433,7 @@ const shellsOf = (faces) => { const m = new Map(); for (const f of faces) { cons
   ok(r.parts.length === 1 && h.parts.includes(r.parts[0]) && near(r.parts[0].pos.Z, 170), "a piece placed on top sits on the surface");
   const r2 = G.placePiece(h, piece, [0, 150, 0], [0, 1, 0]);
   const m = G.Axes.rotatorToMatrix(r2.parts[0].rot), ax = [m[0][0], m[1][0], m[2][0]];
-  ok(near(r2.parts[0].pos.Y, 170) && r2.parts[0].mirror === true, "a piece placed on the side turns to face out, and mirrors");
+  ok(near(r2.parts[0].pos.Y, 170) && G.hasTwin(h, r2.parts[0]), "a piece placed on the side turns to face out, and mirrors");
   ok(Math.abs(G.dot(ax, [0, 1, 0])) > 0.99, "the barbette's axis follows the surface normal");
   const back = G.pieceFrom(h, "Mine", [r.parts[0].id], [], [0, 0, 150]);
   ok(back.parts.length === 1 && near(back.parts[0].pos.Z, 20) && back.parts[0].id === r.parts[0].id, "a part saved as a piece is stored relative to its origin");
@@ -479,7 +516,7 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   f = G.buildFaces(h).filter((x) => x.part === part.id);
   const xs = f.flatMap((x) => x.pts.map((p) => p[0]));
   ok(near(Math.max(...xs) - Math.min(...xs), 400), "its size stretches it");
-  part.mirror = true; part.pos.Y = 300;
+  part.pos.Y = 300;
   ok(G.buildFaces(h).filter((x) => x.part === part.id).length === 12, "a mirrored mesh part off the centreline has a twin");
   const big = G.importModel(makeGLB([boxObj("Slab", 6, 1.5, 2)]), {})[0];
   h.meshes.push(big.mesh);
@@ -536,7 +573,7 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
     const bd = G.build(h, S);
     const errs = G.validate({ hulls: [h], settings: S }, new Map([[h.id, bd]])).filter((x) => x.level === "error");
     const hullFaces = bd.faces.filter((f) => f.src === "hull");
-    const want = h.arcs.reduce((s2, x) => s2 + x.count * (x.mirror && !G.selfSymmetric(x) ? 2 : 1), 0);
+    const want = h.arcs.reduce((s2, x) => s2 + G.arcWant(h, x), 0);
     ok(!errs.length && !G.crossings(h).length && closedShell(hullFaces.map((f) => f.pts)), `${arch}: builds, validates, no crossings, closed main hull`);
     ok(bd.hardpoints.length === want && bd.engines.length >= 1, `${arch}: every hardpoint placed (${bd.hardpoints.length}/${want}), an engine socket`);
     ok(bd.tris.length <= bd.budget, `${arch}: under the triangle target (${bd.tris.length}/${bd.budget})`);
@@ -601,6 +638,7 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   const lost = mk({ name: "Lost", pos: { X: 5000, Y: 0, Z: 3000 }, size: { X: 60, Y: 60, Z: 30 } }); // nowhere near
   const triOfPart = (p) => G.partFaces(p, h).reduce((s2, f) => s2 + f.pts.length - 2, 0);
   const before = triOfPart(block) + triOfPart(bridge);
+  G.setFollow(h, [bridge.id], false); // (turned on the centreline: one of it, not a pair crossing)
   const r = G.tidyParts(h);
   ok(r.merged.length === 1 && r.merged[0].includes("Block") && r.merged[0].includes("Bridge"), `the bridge sunk into the block merges with it (${JSON.stringify(r.merged)})`);
   const merged = h.parts.find((p) => p.kind === "mesh"), mesh = merged && G.meshOf(h, merged.mesh);
@@ -616,13 +654,13 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   ok(!G.validate({ hulls: [h], settings: S }, new Map([[h.id, G.build(h, S)]])).some((x) => x.level === "error"), "the tidied hull builds and validates");
   // a mirrored pair merges into one mirrored model; arrays are baked first
   const { h: h2 } = fresh();
-  const a1 = Object.assign(G.newPart("box"), { name: "Pod box", pos: { X: 0, Y: 120, Z: 100 }, size: { X: 120, Y: 60, Z: 60 }, mirror: true });
-  const a2 = Object.assign(G.newPart("box"), { name: "Pod fin", pos: { X: 0, Y: 140, Z: 140 }, size: { X: 60, Y: 20, Z: 60 }, mirror: true });
+  const a1 = Object.assign(G.newPart("box"), { name: "Pod box", pos: { X: 0, Y: 120, Z: 100 }, size: { X: 120, Y: 60, Z: 60 } });
+  const a2 = Object.assign(G.newPart("box"), { name: "Pod fin", pos: { X: 0, Y: 140, Z: 140 }, size: { X: 60, Y: 20, Z: 60 } });
   const ar = Object.assign(G.newPart("box"), { name: "Studs", pos: { X: 300, Y: 0, Z: 125 }, size: { X: 30, Y: 30, Z: 30 }, array: { kind: "line", count: 3, step: { X: -20, Y: 0, Z: 0 } } });
   h2.parts.push(a1, a2, ar);
   const r2 = G.tidyParts(h2, { floating: "keep" });
   const mm = h2.parts.filter((p) => p.kind === "mesh");
-  ok(mm.some((p) => p.mirror) && r2.merged.length === 2, `a mirrored pair merges into one mirrored model, the overlapping array's copies into one (${JSON.stringify(r2.merged)})`);
+  ok(mm.some((p) => G.hasTwin(h2, p)) && r2.merged.length === 2, `a mirrored pair merges into one mirrored model, the overlapping array's copies into one (${JSON.stringify(r2.merged)})`);
   // the generator leaves nothing floating and little clipping
   for (const [cls, arch, seed] of [["Carrier", "hammer", 27], ["Titan", "brick", 1]]) {
     const g = G.generateHull({ seed, class: cls, archetype: arch, detail: 1, settings: S });
@@ -687,10 +725,10 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
 }
 {
   // one side: the parts keep their places to each other, and it's mirrored off the centreline as pieces are
-  const { h } = fresh(), P = (X, Y, Z, o) => Object.assign(G.newPart("box", { X, Y, Z }), { size: { X: 40, Y: 20, Z: 20 } }, o), a = P(0, 300, 110), b = P(100, 340, 130, { array: { kind: "spine", count: 2, from: 100, to: 0, surface: "top" } }), bd = G.newBody("pod", { X: 50, Y: 320, Z: 200 }); a.mirror = b.mirror = bd.mirror = true; h.parts = [a, b]; h.bodies = [bd];
-  const pc = G.bundlePiece(h, "Kit", [a.id, b.id, bd.id]); ok(pc.parts.length === 2 && pc.bodies.length === 1 && !pc.symmetric && !pc.parts[0].mirror, "parts and a body bundled");
+  const { h } = fresh(), P = (X, Y, Z, o) => Object.assign(G.newPart("box", { X, Y, Z }), { size: { X: 40, Y: 20, Z: 20 } }, o), a = P(0, 300, 110), b = P(100, 340, 130, { array: { kind: "spine", count: 2, from: 100, to: 0, surface: "top" } }), bd = G.newBody("pod", { X: 50, Y: 320, Z: 200 }); h.parts = [a, b]; h.bodies = [bd];
+  const pc = G.bundlePiece(h, "Kit", [a.id, b.id, bd.id]); ok(pc.parts.length === 2 && pc.bodies.length === 1 && !pc.symmetric && !pc.solo, "parts and a body bundled");
   const o = fresh().h, r = G.placePiece(o, pc, [500, 80, 60], [0, 0, 1]), [x, y] = r.parts;
-  ok(near(y.pos.X - x.pos.X, 100) && near(y.pos.Y - x.pos.Y, 40) && near(y.pos.Z - x.pos.Z, 20) && near(r.bodies[0].pos.X - x.pos.X, 50) && r.bodies[0].group === x.group && x.mirror && r.bodies[0].mirror, "placed as it was made, one group, mirrored");
+  ok(near(y.pos.X - x.pos.X, 100) && near(y.pos.Y - x.pos.Y, 40) && near(y.pos.Z - x.pos.Z, 20) && near(r.bodies[0].pos.X - x.pos.X, 50) && r.bodies[0].group === x.group && G.hasTwin(o, x) && G.hasTwin(o, r.bodies[0]), "placed as it was made, one group, mirrored");
   ok(near(y.array.from, y.pos.X) && near(y.array.from - y.array.to, 100) && y.array.rel === undefined && b.array.rel === undefined, "its array goes along");
   ok(G.placePiece(o, G.scalePiece(pc, 2), [500, 80, 60], [0, 0, 1]).parts[1].array.from - 500 === 2 * (y.array.from - 500), "and to scale");
 }
@@ -698,11 +736,11 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   // a set about the centreline: what's mirrored stays mirrored, the rest stays single, and it's put on the centreline
   const { h, S } = fresh(), mid = Object.assign(G.newPart("block", { X: 0, Y: 0, Z: 200 }), { size: { X: 100, Y: 60, Z: 60 } }), pod = G.newBody("pod", { X: 0, Y: 260, Z: 200 }); h.parts = [mid]; h.bodies = [pod];
   const pc = JSON.parse(JSON.stringify(G.bundlePiece(h, "Bridge", [mid.id, pod.id]))), o = fresh().h, top = G.build(o, S), z0 = Math.max(...top.tris.flatMap((t) => [t.a, t.b, t.c]).filter((q) => Math.abs(q[0]) < 400).map((q) => q[2]));
-  ok(pc.symmetric && pc.bodies[0].mirror && !pc.parts[0].mirror && pc.bodies[0].pos.Y === 260, "a bridge and a pair of pods is a set");
+  ok(pc.symmetric && !pc.solo.length && pc.bodies[0].pos.Y === 260, "a bridge and a pair of pods is a set");
   const at = G.onCentreline(top.tris, [0, 40, 0], [0, 0.5, 0.86]); ok(at.p[1] === 0 && at.p[2] > 0 && at.p[2] <= z0 + 1 && near(at.n[2], 1), `a click off to the side finds the top of the hull at the centreline (${at.p[2].toFixed(1)})`);
   const under = G.onCentreline(top.tris, [0, 40, -at.p[2]], [0, -0.3, -0.95]); ok(under.p[2] < 0 && near(under.n[2], -1), "and from below, its underside");
-  const r = G.placePiece(o, pc, [0, 40, 0], [0, 0.5, 0.86], { tris: top.tris }); ok(r.parts[0].pos.Y === 0 && !r.parts[0].mirror && r.bodies[0].mirror && near(r.bodies[0].pos.Y, 260) && near(r.parts[0].pos.Z, at.p[2] + 30, 0.1), "placed on the centreline, sitting on the hull");
-  ok(!G.placePiece(o, pc, [0, 40, 0], [0, 0, 1], { mirror: false }).bodies[0].mirror, "Alt still places one side only"); const b = G.build(o, S); ok(b.faces.some((f) => f.body === r.bodies[0].id && f.mirrored) && !b.error, "and it builds");
+  const r = G.placePiece(o, pc, [0, 40, 0], [0, 0.5, 0.86], { tris: top.tris }); ok(r.parts[0].pos.Y === 0 && !G.hasTwin(o, r.parts[0]) && G.hasTwin(o, r.bodies[0]) && near(r.bodies[0].pos.Y, 260) && near(r.parts[0].pos.Z, at.p[2] + 30, 0.1), "placed on the centreline, sitting on the hull");
+  ok(!G.hasTwin(o, G.placePiece(o, pc, [0, 40, 0], [0, 0, 1], { single: true }).bodies[0]), "Alt still places one side only"); const b = G.build(o, S); ok(b.faces.some((f) => f.body === r.bodies[0].id && f.mirrored) && !b.error, "and it builds");
 }
 
 // --- turning and scaling (the gizmo)
@@ -714,9 +752,9 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
   const kit = () => {
     const { h } = fresh(), box = Object.assign(G.newPart("box", { X: 100, Y: 300, Z: 200 }), { size: { X: 80, Y: 40, Z: 20 }, rot: { Pitch: 10, Yaw: 20, Roll: 30 } });
     const run = Object.assign(G.newPart("block", { X: 0, Y: 300, Z: 260 }), { sweep: 15, array: { kind: "line", count: 3, step: { X: -50, Y: 10, Z: 0 } } });
-    const strut = Object.assign(G.newPart("strut", { X: 0, Y: 300, Z: 100 }), { segments: 8 }), pod = Object.assign(G.newBody("pod", { X: 50, Y: 400, Z: 150 }), { mirror: false, rot: { Pitch: 5, Yaw: 15, Roll: -20 } });
+    const strut = Object.assign(G.newPart("strut", { X: 0, Y: 300, Z: 100 }), { segments: 8 }), pod = Object.assign(G.newBody("pod", { X: 50, Y: 400, Z: 150 }), { rot: { Pitch: 5, Yaw: 15, Roll: -20 } });
     pod.stations.forEach((s, i) => { s.pitch = i * 8; s.z = i * 5; });
-    h.parts = [box, run, strut]; h.bodies = [pod]; return { h, box, run, strut, pod };
+    h.parts = [box, run, strut]; h.bodies = [pod]; G.setFollow(h, [box, run, strut, pod].map((x) => x.id), false); return { h, box, run, strut, pod };
   };
   const only = (h, x) => { h.parts = h.parts.filter((y) => y === x); h.bodies = h.bodies.filter((y) => y === x); };
   const R = M({ Pitch: 25, Yaw: -40, Roll: 70 });
@@ -740,13 +778,96 @@ const meshVol = (m) => { let v = 0; for (const f of m.faces) { const P = f.map((
     const ring = G.newPart("ring", { X: 0, Y: 0, Z: 0 }), r0 = G.clone(ring); G.stretchItem(h, ring, r0, [1, 1, 2], M({}), [0, 0, 0]); ok(ring.size.Y === 2 * r0.size.Y && ring.size.X === r0.size.X, "a ring stays round");
     h.engines[0].body = pod.id; const e0 = G.clone(h.engines), p0 = G.clone(pod); G.stretchItem(h, pod, p0, [2, 3, 1], M(pod.rot), [50, 400, 150], e0); ok(h.engines[0].width === 3 * e0[0].width && h.engines[0].height === e0[0].height && h.engines[0].length === 2 * e0[0].length, "a body's engine is scaled with it");
     G.stretchItem(h, box, G.clone(box), [-3, 0, 1], M(box.rot), [100, 300, 200]); ok(box.size.X > 0 && box.size.Y > 0, "nothing scales through zero");
-    box.mirror = true; ok(G.pivotOf(h, [box.id, strut.id]).p[1] === 0, "a set about the centreline turns about the centreline");
+    G.setFollow(h, [box.id], true); ok(G.pivotOf(h, [box.id, strut.id]).p[1] === 0, "a set about the centreline turns about the centreline");
   }
   {
     // on a reshaped hull it still turns in place
     const { h, box } = kit(); only(h, box); Object.assign(h.style, { length: 1.4, beam: 0.8, hook: 0.5 }); const pv = G.pivotOf(h, [box.id]), p0 = G.clone(box.pos); G.turnItem(h, box, G.clone(box), R, pv.p);
     ok(["X", "Y", "Z"].every((q) => near(box.pos[q], p0[q], 0.01)), "with the character knobs on, it turns where it stands");
   }
+}
+
+// --- symmetry: the hull's planes
+{
+  const shells = (h, id) => { const m = new Map(); for (const f of G.buildFaces(h)) if ((f.part || f.body) === id) { const k = f.copy + ":" + f.image; if (!m.has(k)) m.set(k, []); m.get(k).push(f.pts); } return m; };
+  const mid = (s) => { const p = s.flat(), u = [0, 1, 2].map((a) => (Math.min(...p.map((q) => q[a])) + Math.max(...p.map((q) => q[a]))) / 2); return u.map((v) => Math.round(v) + 0); };
+  const box = (X, Y, Z, o = {}) => Object.assign(G.newPart("box", { X, Y, Z }), { size: { X: 40, Y: 30, Z: 20 } }, o);
+  const cloud = (h) => G.buildFaces(h).filter((f) => f.src !== "hull").flatMap((f) => f.pts);
+  const same = (a, b, e = 0.1) => a.length === b.length && a.every((p) => b.some((q) => G.len(G.sub(p, q)) < e));
+  const level = () => G.newPlane("level"), fore = (offset) => G.newPlane("mid", { offset });
+  {
+    const { h } = fresh(), a = box(0, 200, 150), c = box(100, 0, 150), t = box(200, 0, 150, { rot: { Pitch: 0, Yaw: 30, Roll: 0 } }), rod = Object.assign(G.newPart("cylinder", { X: 0, Y: 0, Z: 200 }), { segments: 5 }), row = box(-100, -60, 200, { array: { kind: "line", count: 3, step: { X: 0, Y: 60, Z: 0 } } });
+    h.parts = [a, c, t, rod, row];
+    ok(shells(h, a.id).size === 2 && shells(h, c.id).size === 1 && shells(h, t.id).size === 2, "off the plane: a twin; its own mirror image: none; turned on the plane: a twin");
+    ok(shells(h, rod.id).size === 1 && shells(h, row.id).size === 3, "a round part on the plane is one, whatever its facets; an array across it isn't doubled");
+    ok(G.straddling(h, G.buildFaces(h)).join() === t.name, "the one that runs into its own twin is named");
+    h.symmetry.planes.push(level()); const m = [...shells(h, a.id).values()];
+    ok(m.length === 4 && m.every(closedShell) && m.map(mid).map((p) => p.join()).sort().join(" ") === ["0,-200,-150", "0,-200,150", "0,200,-150", "0,200,150"].join(" "), "two planes give four, each a closed shell wound out");
+    ok(m.every((s) => s.reduce((v, f) => { for (let i = 1; i + 1 < f.length; i++) v += G.dot(f[0], G.cross(f[i], f[i + 1])); return v; }, 0) > 0), "and none inside out");
+    h.symmetry.planes.push(fore(50)); ok(shells(h, a.id).size === 8 && [...shells(h, a.id).values()].some((s) => mid(s)[0] === 100), "three give eight, about a plane's own offset");
+    h.symmetry.on = false; ok(shells(h, a.id).size === 1 && G.hullFree(h), "symmetry off: one of each");
+    h.symmetry.on = true; h.symmetry.planes = [G.newPlane("angled", { pitch: 45 })]; ok([...shells(h, a.id).values()].some((s) => mid(s).join() === "0,-150,-200"), "an angled plane");
+  }
+  {
+    // leaving out, and what comes of things that are left out
+    const { h, P } = fresh(), a = box(0, 200, 150), pod = G.newBody("pod", { X: 0, Y: 300, Z: 0 }), en = G.newEngine({ body: pod.id }); h.parts = [a]; h.bodies = [pod]; h.engines.push(en);
+    const n = () => G.engineBoxes(h).length; ok(n() === 3, "a body's engine has its twin"); G.setFollow(h, [a.id, pod.id], false);
+    ok(shells(h, a.id).size === 1 && shells(h, pod.id).size === 1 && n() === 2, "left out: one of it, and of its engine");
+    const d = G.duplicateItems(h, [a.id], [10, 0, 0])[0]; ok(G.isOut(h, d.id), "a copy is left out too");
+    const v = G.duplicateHull(P, h); ok(v.parts.every((p) => G.isOut(v, p.id)) && v.engines[1].body === v.bodies[0].id && v.symmetry.planes[0].skip.every((id) => !h.symmetry.planes[0].skip.includes(id)), "and in a duplicated hull, whose engine is on its own body");
+    G.removeItems(h, [d.id]); ok(!h.symmetry.planes[0].skip.includes(d.id), "deleted, it's forgotten"); G.setFollow(h, [a.id], true); ok(shells(h, a.id).size === 2, "put back");
+  }
+  {
+    // twins made real, flipped: the same shape
+    const { h } = fresh(), R = { Pitch: 10, Yaw: 25, Roll: 40 };
+    const m = { id: "msh1", name: "M", V: [-20, -15, -10, 20, -15, -10, 20, 15, -10, 0, 5, 30], faces: [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]], size: { X: 40, Y: 30, Z: 40 }, open: 0 };
+    h.meshes = [m];
+    const pod = G.newBody("pod", { X: 50, Y: 300, Z: 60 }); pod.rot = R; pod.stations[1].y = 20; pod.stations[2].ptsPort = G.halfProfile(pod.stations[2], 8).map(([y, z]) => [y * 0.5, z]);
+    h.parts = [box(0, 200, 150, { rot: R, sweep: 12, taperY: 0.5, name: "Port box" }), Object.assign(G.newPart("curvedFin", { X: 100, Y: 220, Z: 100 }), { rot: R }), Object.assign(G.newMeshPart(m, [-100, 200, 100]), { rot: R }), box(-200, 180, 200, { rot: R, array: { kind: "line", count: 3, step: { X: -50, Y: 20, Z: 5 }, rotStep: 10 } }), Object.assign(G.newPart("strut"), { from: { X: 0, Y: 100, Z: 100 }, to: { X: 50, Y: 300, Z: 60 }, pos: { X: 0, Y: 0, Z: 0 } }), box(0, 0, 0, { array: { kind: "spine", count: 4, from: 400, to: -400, fit: true, surface: "side", angle: 30, offset: 10 }, rot: { Pitch: 0, Yaw: 20, Roll: 0 } })];
+    h.bodies = [pod]; h.engines = [G.newEngine({ body: pod.id, Y: 20, Z: 5 })];
+    for (const style of [{}, { beam: 1.3, length: 0.8, hook: 0.2 }]) for (const pls of [() => [G.newPlane("centre")], () => [G.newPlane("centre"), level()]]) {
+      const k = G.clone(h); Object.assign(k.style, style); k.symmetry.planes = pls(); const was = cloud(k), eng = G.engineBoxes(k).map((b) => [b.aft, b.y, b.z]), r = G.makeReal(k, G.itemsOf(k).map((x) => x.id)), now = cloud(k), ne = G.engineBoxes(k).map((b) => [b.aft, b.y, b.z]);
+      const tol = 3; // (rotations are kept to a hundredth of a degree; fitted copies to a millimetre)
+      ok(was.length === now.length && same(was, now, tol) && same(now, was, tol) && !r.kept.length && !G.buildFaces(k).some((f) => f.mirrored), `twins made real keep the shape (${k.symmetry.planes.length} plane(s), ${Object.keys(style).length ? "reshaped" : "plain"})`);
+      ok(same(eng, ne, 1), "and its engines theirs");
+    }
+    { const k = G.clone(h); G.makeReal(k, [k.parts[0].id]); ok(k.parts.at(-1).name === "Starboard box", "a Port thing's twin is named Starboard"); }
+    { const k = G.clone(h); G.setFollow(k, G.itemsOf(k).map((x) => x.id), false); const was = cloud(k).map((p) => [p[0], -p[1], p[2]]); G.flipItems(k, G.itemsOf(k).map((x) => x.id), k.symmetry.planes[0]); ok(same(was, cloud(k), 3), "flipped, they're on the other side"); G.ontoPlane(k, [k.parts[0].id], k.symmetry.planes[0]); ok(near(k.parts[0].pos.Y, 0), "and moved onto the plane"); }
+    { const k = G.clone(h); k.parts = k.parts.slice(0, 3); k.bodies = []; k.engines = []; const was = cloud(k); G.makeReal(k, k.parts.map((x) => x.id)); ok(k.parts.length === 6, "three more parts"); const gone = G.pairUp(k, k.symmetry.planes[0].id); ok(gone.length === 3 && k.parts.length === 3 && same(was, cloud(k), 1), "pairs found again: half of them go, and the shape stays"); }
+    { const k = fresh().h; k.parts = [box(0, 200, 150), box(0, -200, 150), box(0, 100, 150)]; G.settlePairs(k, k.parts); ok(k.parts.map((p) => shells(k, p.id).size).join() === "1,1,2", "a model with both sides in it isn't doubled"); }
+  }
+  {
+    // hardpoints and pins
+    const { h, S } = fresh(); h.parts = []; h.symmetry.planes.push(level()); h.arcs = [G.newArc("DorsalTurret", "Dorsal", { count: 2, size: "Small_Weapon" })];
+    const b = G.build(h, S), names = b.hardpoints.map((x) => x.name.replace(/_.*/, "")); ok(names.filter((x) => x === "DorsalTurret").length === 2 && names.filter((x) => x === "VentralTurret").length === 2 && G.arcWant(h, h.arcs[0]) === 4, "a dorsal arc through the top / bottom plane asks for ventral ones: " + names);
+    ok(b.hardpoints.filter((x) => x.mirrored).every((x) => x.pos[2] < 0 && x.n[2] < 0 && x.aim.pitch === -45), "on the underside, facing down");
+    const r = G.makeReal(h, [h.arcs[0].id]); ok(h.arcs.length === 2 && h.arcs[1].dir === "Ventral" && h.arcs[1].name === "VentralTurret" && !r.kept.length, "made real, it's an arc of its own");
+    const k = fresh(); k.h.arcs = [G.newArc("BroadsidePort", "Port", { count: 1, h: 150, v: 70, size: "Small_Weapon" })]; const at = G.build(k.h, k.S).hardpoints[0].base; k.h.pins = [G.newPin(k.h.arcs[0].id, at)];
+    const pinned = G.build(k.h, k.S).hardpoints; ok(pinned.length === 2 && pinned.every((x) => x.pinned) && near(pinned[0].pos[1], -pinned[1].pos[1]), "a pin has its twin"); G.setFollow(k.h, [k.h.pins[0].id], false); ok(G.build(k.h, k.S).hardpoints.length === 1, "unless it's left out");
+  }
+  {
+    // an engine through a fore and aft plane faces the other way
+    const { h } = fresh(); h.symmetry.planes.push(fore(60)); const s = G.engineSockets(h); ok(s.length === 2 && near(s[1].Location.X, 720) && near(Math.abs(s[1].Rotation.Yaw), 180) && s[0].Rotation.Yaw === 0, "a fore / aft plane puts an engine at the bow, facing the other way");
+    { const k = fresh(); k.h.parts = []; k.h.symmetry.planes = [fore(0)]; k.h.arcs = [G.newArc("Bow", "Forward", { count: 1, yaw: 30, pitch: 60, h: 120, v: 60, size: "Small_Weapon" })]; const nm = G.build(k.h, k.S).hardpoints.map((x) => x.name.replace(/_[A-Z][a-z]+\d+$/, "")).sort(); ok(nm.length === 2 && new Set(nm).size === 2 && !nm.some((x) => /Mirror\d/.test(x)), "a twin with no side to be named for is the arc's mirror: " + nm); }
+    G.scaleHull(h, 10); ok(h.symmetry.planes[1].offset === 600, "a plane's offset scales with the hull");
+  }
+  {
+    // format 3: the flags become the centreline plane and what's left out of it, in snapshots too
+    const { h, P } = fresh(); delete h.symmetry; P.version = 3; const a = box(0, 200, 150, { mirror: true }), c = box(0, 200, 250, { mirror: false }), mid0 = box(0, 0, 200, { mirror: false }); h.parts = [a, c, mid0]; h.symmetric = true; h.arcs[2].mirror = false; h.bodies = [Object.assign(G.newBody("pod"), { mirror: false, symmetric: true })];
+    h.snapshots = [{ id: "s", name: "S", data: JSON.parse(JSON.stringify(Object.assign({}, h, { meshes: undefined, snapshots: undefined }))) }]; h.arcs[0].mirror = h.arcs[1].mirror = true;
+    const g = G.load(JSON.stringify(P)).hulls[0]; ok(g.symmetry.planes[0].skip.slice().sort().join() === [c.id, g.bodies[0].id, g.arcs[2].id].sort().join(), "what had no mirror and would get one now is left out; nothing else is");
+    ok(!/"mirror"|"symmetric"/.test(JSON.stringify(g)) && g.snapshots[0].data.symmetry.planes[0].skip.includes(c.id), "no flags are left, and the snapshot is brought along");
+    ok(G.newPart("sponson").mirror === undefined && G.newBody("pod").mirror === undefined && G.newArc("A").mirror === undefined && G.newEngine().mirror === undefined, "nothing has a mirror switch of its own");
+    const old = { name: "Old", symmetric: true, parts: [box(0, 0, 20, { mirror: false }), box(50, 0, 20, { mirror: false, rot: { Pitch: 0, Yaw: 30, Roll: 0 } })], bodies: [Object.assign(G.newBody("pod"), { mirror: true })] }, r = G.placePiece(g, old, [0, 0, 120], [0, 0, 1]); ok(!G.hasTwin(g, r.parts[1]) && G.hasTwin(g, r.bodies[0]) && old.bodies[0].mirror, "an old prefab is placed as it was");
+  }
+}
+
+// --- a build while something is dragged: hardpoints stay put, those on what moved are left out
+{
+  const { h, S } = fresh(), box = Object.assign(G.newPart("box", { X: 0, Y: 0, Z: 180 }), { size: { X: 300, Y: 200, Z: 120 } }); h.parts = [box]; h.arcs = [G.newArc("Top", "Dorsal", { count: 1, size: "Small_Weapon" }), G.newArc("BroadsidePort", "Port", { count: 1, size: "Small_Weapon" })]; h.pins = [G.newPin(h.arcs[0].id, [0, 0, 240])];
+  const b = G.build(h, S), same = G.build(h, S, b); ok(JSON.stringify(same.tris) === JSON.stringify(b.tris) && same.hardpoints.length === b.hardpoints.length, "nothing moved: the held build is the real one");
+  const on = b.hardpoints.filter((x) => b.faces[x.face].part === box.id).length; box.pos.X += 40; const m = G.build(h, S, b);
+  ok(on > 0 && m.hardpoints.length === b.hardpoints.length - on && m.hardpoints.every((x) => m.faces[x.face].part !== box.id) && m.faces.some((f) => f.part === box.id && f.pts.some((p) => near(p[0], 190))), "moved: the part is where it was dragged, its hardpoints left out for now");
 }
 
 console.log(`\n${n - fails}/${n} passed`);

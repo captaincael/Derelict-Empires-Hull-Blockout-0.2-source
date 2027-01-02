@@ -129,6 +129,8 @@ h.arcs = [
   G.newArc("SpinalTrough", "Forward", { h: 15, v: 15, count: 1, size: "Medium_Weapon", type: "Energy_Hardpoint", priority: 6, mirror: false }),
 ];
 // a pin must lie on the hull: drop each dorsal one onto whatever is under it; the spinal one goes in the great mouth
+// The mirror flags above are this script's shorthand: they become the hull's centreline plane and what's left out of it.
+G.adoptMirrors(h, G.oldMirror);
 const scene = G.makeScene(G.buildFaces(h)), drop = (x, y) => 300 - G.rayHit(scene, [x * K, y * K, 300 * K], [0, 0, -1]) / K;
 h.pins = [[0, 398, 0], [1, -286, 0], [2, -46, 66], [3, -46, -66], [4, -21, 0, 4]].map(([i, x, y, z]) => ({ arcId: h.arcs[i].id, Location: D(x, y, z ?? drop(x, y)) }));
 h.engines = [G.newEngine({ name: "Main", width: 30 * K, height: 30 * K, length: 24 * K })];

@@ -8,7 +8,7 @@
 (function (root) {
   "use strict";
   const FORMAT = "de-hull-blockout";
-  const VERSION = 3;
+  const VERSION = 4;
   const SIZES = ["Small_Weapon", "Medium_Weapon", "Large_Weapon", "Huge_Weapon"];
   const SIZE_SHORT = { Small_Weapon: "S", Medium_Weapon: "M", Large_Weapon: "L", Huge_Weapon: "H" };
   const TYPES = ["Ballistic_Hardpoint", "Missile_Hardpoint", "Energy_Hardpoint", "Hybrid_Hardpoint", "Composite_Hardpoint"];
@@ -26,7 +26,6 @@
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const len = (a) => Math.hypot(a[0], a[1], a[2]);
   const norm = (a) => { const l = len(a); return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; };
-  const mirrorY = (a) => [a[0], -a[1], a[2]];
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const num = (v, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -133,10 +132,15 @@
       for (let k = 0; k < ring.length; k++) edges.push([P[ring[k]], P[ring[(k + 1) % ring.length]]]);
       for (const o of [h, ...pending]) for (let k = 0; k < o.length; k++) edges.push([P[o[k]], P[o[(k + 1) % o.length]]]);
       const order = ring.map((v, k) => k).sort((a, b) => Math.hypot(P[ring[a]][0] - M[0], P[ring[a]][1] - M[1]) - Math.hypot(P[ring[b]][0] - M[0], P[ring[b]][1] - M[1]));
+      // a corner an earlier bridge ends on is in the ring more than once: only the one that opens toward M will do
+      const opens = (k) => {
+        const a = P[ring[(k + ring.length - 1) % ring.length]], v = P[ring[k]], b = P[ring[(k + 1) % ring.length]];
+        return orient(a, v, b) >= 0 ? orient(a, v, M) >= 0 && orient(v, b, M) >= 0 : !(orient(a, v, M) < 0 && orient(v, b, M) < 0);
+      };
       let bk = order[0];
       for (const k of order) {
         const V = P[ring[k]];
-        if (!edges.some(([a, b]) => segCross(M, V, a, b))) { bk = k; break; }
+        if (opens(k) && !edges.some(([a, b]) => segCross(M, V, a, b))) { bk = k; break; }
       }
       const hole = h.slice(mi).concat(h.slice(0, mi));
       ring = ring.slice(0, bk + 1).concat(hole, [hole[0], ring[bk]], ring.slice(bk + 1));
@@ -187,6 +191,7 @@
   // Version 2 (Hull Blockout 0.2): stations loft in list order (bow first) and may pitch; extra lofted bodies; more part
   // kinds and arrays; asymmetric hulls; several engines; character knobs (style); snapshots; a reference underlay.
   // Version 3: a main hull engine's Z is measured from the stern, as a body's always was (it was from Z = 0).
+  // Version 4: symmetry is the hull's planes (hull.symmetry), not a mirror flag on each part, body, engine and arc.
   function newId(prefix) { return prefix + Math.random().toString(36).slice(2, 9); }
   const CLASSES = ["Frigate", "Destroyer", "Cruiser", "Battlecruiser", "Battleship", "Industrial", "Carrier", "Dreadnought", "Titan", "Other"];
   // Triangle targets per class: the detailed EVE low-detail references' medians, rounded (see the feature spec).
@@ -217,10 +222,10 @@
     };
   }
   function newStation(x, w, h, z = 0, shape = "poly") { return { id: newId("st"), x, z, y: 0, w, h, top: 1, bottom: 1, pitch: 0, shape, pts: null }; }
-  function newEngine(o = {}) { return Object.assign({ id: newId("en"), name: "Main", enabled: true, body: null, Y: 0, Z: 0, length: 150, width: 240, height: 180, mirror: false }, o); }
+  function newEngine(o = {}) { return Object.assign({ id: newId("en"), name: "Main", enabled: true, body: null, Y: 0, Z: 0, length: 150, width: 240, height: 180 }, o); }
   function newHull(name) {
     return {
-      id: newId("hull"), name: name || "Hull", sides: 8, notes: "", class: "Frigate", symmetric: true, followSpine: false,
+      id: newId("hull"), name: name || "Hull", sides: 8, notes: "", class: "Frigate", symmetry: newSymmetry(), followSpine: false,
       stations: [
         newStation(720, 120, 90, -10), newStation(500, 200, 150, 0), newStation(100, 300, 220, 10),
         newStation(-300, 320, 240, 10), newStation(-600, 280, 220, 0),
@@ -238,10 +243,10 @@
     };
   }
   function newPart(kind, at) {
-    const P = { id: newId("pt"), name: kind[0].toUpperCase() + kind.slice(1), kind, pos: at || { X: 0, Y: 0, Z: 0 }, size: { X: 200, Y: 120, Z: 80 }, taperX: 1, taperY: 1, sweep: 0, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, mirror: false, layer: "Detail", group: "" };
+    const P = { id: newId("pt"), name: kind[0].toUpperCase() + kind.slice(1), kind, pos: at || { X: 0, Y: 0, Z: 0 }, size: { X: 200, Y: 120, Z: 80 }, taperX: 1, taperY: 1, sweep: 0, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, layer: "Detail", group: "" };
     if (kind === "block") Object.assign(P, { name: "Superstructure", size: { X: 220, Y: 140, Z: 90 }, taperX: 0.75, taperY: 0.8, layer: "Structure" });
     if (kind === "fin") Object.assign(P, { name: "Fin", size: { X: 220, Y: 16, Z: 160 }, taperX: 0.4, taperY: 1, sweep: -60 });
-    if (kind === "sponson") Object.assign(P, { name: "Sponson", size: { X: 200, Y: 90, Z: 70 }, taperX: 0.85, taperY: 0.9, mirror: true, layer: "Structure" });
+    if (kind === "sponson") Object.assign(P, { name: "Sponson", size: { X: 200, Y: 90, Z: 70 }, taperX: 0.85, taperY: 0.9, layer: "Structure" });
     if (kind === "wedge") Object.assign(P, { name: "Wedge", size: { X: 240, Y: 140, Z: 70 }, taperX: 1, taperY: 0 });
     if (kind === "cylinder") Object.assign(P, { name: "Cylinder", size: { X: 200, Y: 60, Z: 60 }, radius2: 1, segments: 8 });
     if (kind === "curvedFin") Object.assign(P, { name: "Curved fin", size: { X: 260, Y: 14, Z: 200 }, taperX: 0.35, sweep: -80, bend: 50, segments: 6 });
@@ -251,9 +256,9 @@
     if (kind === "strut" && at) { P.from = { X: at.X, Y: at.Y, Z: at.Z }; P.to = { X: at.X, Y: at.Y + 200, Z: at.Z }; }
     return P;
   }
-  // A lofted body beside the main hull: its own stations, placed, rotated and optionally mirrored like a part.
+  // A lofted body beside the main hull: its own stations, placed and rotated like a part.
   function newBody(kind = "pod", at) {
-    const B = { id: newId("bd"), name: "Pod", kind, sides: 8, symmetric: true, followSpine: false, pos: at || { X: 0, Y: 220, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, mirror: true, layer: "Structure", stations: [] };
+    const B = { id: newId("bd"), name: "Pod", kind, sides: 8, followSpine: false, pos: at || { X: 0, Y: 220, Z: 0 }, rot: { Pitch: 0, Yaw: 0, Roll: 0 }, layer: "Structure", stations: [] };
     if (kind === "pod") B.stations = [newStation(160, 0, 0), newStation(110, 70, 60), newStation(-120, 80, 70), newStation(-180, 50, 50)];
     if (kind === "boom") Object.assign(B, { name: "Boom", sides: 6, stations: [newStation(300, 0, 0), newStation(240, 40, 40), newStation(-300, 40, 40), newStation(-340, 60, 60)] });
     if (kind === "prong") Object.assign(B, { name: "Prong", sides: 6, pos: at || { X: 650, Y: 70, Z: 0 }, stations: [newStation(260, 0, 0), newStation(120, 50, 70), newStation(-80, 90, 110)] });
@@ -262,8 +267,10 @@
   }
   function newArc(name, dir = "Dorsal", o = {}) {
     const [yaw, pitch] = DIRECTIONS[dir] || [0, 0];
-    return Object.assign({ id: newId("arc"), name: name || dir, dir, yaw, pitch, h: 270, v: 90, size: "Medium_Weapon", type: "Ballistic_Hardpoint", count: 1, priority: 0, mirror: true, enabled: true }, o);
+    return Object.assign({ id: newId("arc"), name: name || dir, dir, yaw, pitch, h: 270, v: 90, size: "Medium_Weapon", type: "Ballistic_Hardpoint", count: 1, priority: 0, enabled: true }, o);
   }
+  // A hardpoint of this arc kept at this spot (game cm).
+  const newPin = (arcId, p) => ({ id: newId("pin"), arcId, Location: { X: tidy(p[0]), Y: tidy(p[1]), Z: tidy(p[2]) } });
   function newProject() {
     const h = newHull("Frigate");
     h.arcs.push(newArc("Spinal", "Forward", { h: 15, v: 15, size: "Medium_Weapon", type: "Energy_Hardpoint", count: 1, priority: 2 }));
@@ -278,7 +285,6 @@
     h.stations = h.stations || [];
     if (fromVersion < 2) h.stations.sort((a, b) => num(b.x) - num(a.x));
     for (const s of h.stations) { if (s.pitch === undefined) s.pitch = 0; if (s.y === undefined) s.y = 0; }
-    if (h.symmetric === undefined) h.symmetric = true;
     if (h.followSpine === undefined) h.followSpine = false;
     if (!h.class) h.class = "Frigate";
     h.style = Object.assign({}, STYLE_NEUTRAL, h.style || {});
@@ -288,17 +294,20 @@
     }
     delete h.engine;
     for (const p of h.parts) { if (!p.layer) p.layer = p.kind === "block" || p.kind === "sponson" ? "Structure" : "Detail"; if (p.group === undefined) p.group = ""; }
-    for (const b of h.bodies) { b.stations = b.stations || []; if (!b.layer) b.layer = "Structure"; if (b.symmetric === undefined) b.symmetric = true; for (const s of b.stations) { if (s.pitch === undefined) s.pitch = 0; if (s.y === undefined) s.y = 0; } }
+    for (const b of h.bodies) { b.stations = b.stations || []; if (!b.layer) b.layer = "Structure"; for (const s of b.stations) { if (s.pitch === undefined) s.pitch = 0; if (s.y === undefined) s.y = 0; } }
     if (h.ref === undefined) h.ref = null;
     h.meshes = Array.isArray(h.meshes) ? h.meshes.filter((m) => m && m.id && Array.isArray(m.V) && Array.isArray(m.faces)) : [];
     if (h.base === undefined) h.base = null;
+    const sy = symmetryOf(h); if (!Array.isArray(sy.planes)) sy.planes = []; for (const pl of sy.planes) if (!Array.isArray(pl.skip)) pl.skip = [];
+    for (const p of h.pins) if (!p.id) { p.id = newId("pin"); if (fromVersion < 4) for (const pl of sy.planes) pl.skip.push(p.id); } // (a pin had no twin)
     if (fromVersion < 3) {
       // The engines stay where they were: only what their Z is measured from changes. A snapshot is a hull of its own
       // (its models are the hull's).
       const lift = mainStern(h).z / (num(styleOf(h).height, 1) || 1);
       for (const e of h.engines) if (!e.body) e.Z = tidy(num(e.Z) - lift);
-      for (const sn of h.snapshots) if (sn.data) { upgradeHull(Object.assign(sn.data, { meshes: h.meshes }), fromVersion); delete sn.data.meshes; }
     }
+    adoptMirrors(h, fromVersion < 4 ? () => false : undefined);
+    if (fromVersion < 4) for (const sn of h.snapshots) if (sn.data) { upgradeHull(Object.assign(sn.data, { meshes: h.meshes }), fromVersion); delete sn.data.meshes; }
     return h;
   }
   function load(text) {
@@ -346,6 +355,7 @@
     for (const p of hull.parts || []) scalePart(p, f);
     for (const e of hull.engines || []) scaleEngine(e, f);
     for (const p of hull.pins || []) scaleKeys(p.Location, XYZ, f);
+    for (const pl of symmetryOf(hull).planes) scaleKeys(pl, ["offset"], f);
     for (const b of [hull.base, hull.lastBase]) if (b) { if (!b.size) { const m = meshOf(hull, b.mesh); if (m) b.size = clone(m.size); } scaleKeys(b.pos, XYZ, f); scaleKeys(b.size, XYZ, f); }
     if (hull.ref) { hull.ref.scale = tidy(num(hull.ref.scale, 1) * f, 6); scaleKeys(hull.ref.offset, XYZ, f); }
     if (hull.generated) scaleKeys(hull.generated, ["length"], f);
@@ -361,12 +371,13 @@
   function duplicateHull(P, h) {
     const c = clone(h); c.id = newId("hull"); c.name = uniqueName(P, h.name + "_Variant");
     for (const s of c.stations) s.id = newId("st");
-    const arcIds = {};
-    for (const a of c.arcs) { const o = a.id; a.id = newId("arc"); arcIds[o] = a.id; }
-    for (const p of c.parts) p.id = newId("pt");
-    for (const b of c.bodies || []) { b.id = newId("bd"); for (const s of b.stations) s.id = newId("st"); }
-    for (const e of c.engines || []) e.id = newId("en");
-    for (const p of c.pins) p.arcId = arcIds[p.arcId] || p.arcId;
+    const ids = {}, again = (x, prefix) => { const was = x.id; x.id = newId(prefix); if (was) ids[was] = x.id; };
+    for (const a of c.arcs) again(a, "arc");
+    for (const p of c.parts) again(p, "pt");
+    for (const b of c.bodies || []) { again(b, "bd"); for (const s of b.stations) s.id = newId("st"); }
+    for (const e of c.engines || []) { again(e, "en"); e.body = ids[e.body] || e.body; }
+    for (const p of c.pins) { again(p, "pin"); p.arcId = ids[p.arcId] || p.arcId; }
+    for (const pl of symmetryOf(c).planes) { pl.id = newId("pl"); pl.skip = pl.skip.map((id) => ids[id] || id); }
     c.snapshots = [];
     return c;
   }
@@ -382,9 +393,255 @@
   const colOf = (m, j) => [m[0][j], m[1][j], m[2][j]];
   const rotatorOf = (m) => { const r = Axes.axesToRotator(colOf(m, 0), colOf(m, 1), colOf(m, 2)); return { Pitch: tidy(r.Pitch, 2), Yaw: tidy(r.Yaw, 2), Roll: tidy(r.Roll, 2) }; };
 
+  // ---------------------------------------------------------------- symmetry
+  // A hull's symmetry is a list of planes: hull.symmetry = { on, planes: [{ id, name, on, yaw, pitch, offset, skip }] }.
+  // A plane is its normal (yaw and pitch, as an arc's centre) and how far along it the plane stands from the origin
+  // (cm, game space: as built, the style applied). Everything on the hull follows every plane: parts, bodies, engines
+  // and hardpoints get a twin on the other side, and the main hull's sections are the same both sides of the
+  // centreline. Planes combine (two give four copies). What already is its own mirror image gets no twin. skip: the ids
+  // left out of that plane (HULL_ID: the main hull's sections). No part, body, engine or arc has a switch of its own.
+  const HULL_ID = "hull", MAX_PLANES = 3;
+  const PLANE_PRESETS = { centre: { name: "Centreline", yaw: 90, pitch: 0 }, level: { name: "Top / bottom", yaw: 0, pitch: 90 }, mid: { name: "Fore / aft", yaw: 0, pitch: 0 }, angled: { name: "Angled", yaw: 90, pitch: 45 } };
+  const newPlane = (preset = "centre", o = {}) => Object.assign({ id: newId("pl"), on: true, offset: 0, skip: [] }, PLANE_PRESETS[preset], o);
+  const newSymmetry = () => ({ on: true, planes: [newPlane("centre")] });
+  const DEFAULT_SYMMETRY = { on: true, planes: [Object.assign({ id: "centre", on: true, offset: 0, skip: [] }, PLANE_PRESETS.centre)] };
+  const symmetryOf = (hull) => (hull ? hull.symmetry || (hull.symmetry = newSymmetry()) : DEFAULT_SYMMETRY); // (no hull: a part on its own)
+  function planeNormal(pl) { return norm(dirFromYawPitch(num(pl.yaw), num(pl.pitch)).map((v) => (Math.abs(v) < 1e-9 ? 0 : v))); }
+  const planeDist = (pl, p) => dot(planeNormal(pl), p) - num(pl.offset);
+  const activePlanes = (hull) => { const s = symmetryOf(hull); return s.on === false ? [] : s.planes.filter((p) => p.on !== false); };
+  // The planes this thing follows.
+  const planesFor = (hull, id) => activePlanes(hull).filter((p) => !(p.skip || []).includes(id));
+  const isCentre = (pl) => Math.abs(planeNormal(pl)[1]) > 1 - 1e-9 && Math.abs(num(pl.offset)) < 1e-6;
+  // Do the main hull's sides differ (stations may move sideways and have a port profile)? Only the centreline rules them.
+  const hullFree = (hull) => !planesFor(hull, HULL_ID).some(isCentre);
+  // Every way through these planes: [{ M (3x3), o }], a point p going to M p + o. The first leaves it where it is.
+  function mirrorsOf(planes) {
+    const out = [{ M: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], o: [0, 0, 0] }];
+    for (const pl of planes) {
+      const n = planeNormal(pl), M = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) - 2 * n[i] * n[j] + 0)), o = mul(n, 2 * num(pl.offset));
+      for (const T of out.slice()) {
+        const N = { M: matMul(M, T.M), o: add(matApply(M, T.o), o) };
+        if (!out.some((q) => len(sub(q.o, N.o)) < 1e-3 && q.M.every((r, i) => r.every((v, j) => Math.abs(v - N.M[i][j]) < 1e-6)))) out.push(N);
+      }
+    }
+    return out;
+  }
+  const through = (T, p) => add(matApply(T.M, p), T.o);
+  const det3 = (m) => dot(colOf(m, 0), cross(colOf(m, 1), colOf(m, 2)));
+  // A shell by its points, to tell whether two are the same (a twin that lands on its original, or on another copy).
+  // pts may carry a fourth number (a round part's radius at each end), which has to match too.
+  function shellSig(pts) {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], c = [0, 0, 0];
+    for (const p of pts) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], p[a]); mx[a] = Math.max(mx[a], p[a]); c[a] += p[a] / pts.length; }
+    return { pts, c, size: pts.length ? Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) : 0 };
+  }
+  const sigThrough = (T, s) => ({ pts: s.pts.map((p) => through(T, p).concat(p.slice(3))), c: through(T, s.c), size: s.size });
+  function sameShell(a, b) {
+    const tol = Math.max(0.5, 0.002 * Math.max(a.size, b.size));
+    if (a.pts.length !== b.pts.length || len(sub(a.c, b.c)) > tol) return false;
+    const close = (p, q) => Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol && Math.abs(p[2] - q[2]) <= tol && Math.abs((p[3] || 0) - (q[3] || 0)) <= tol;
+    if (b.pts.length <= 64) return a.pts.every((p) => b.pts.some((q) => close(p, q)));
+    const g = new Map(), at = (v) => Math.floor(v / (2 * tol)), key = (x, y, z) => x + "," + y + "," + z;
+    for (const q of b.pts) { const k = key(at(q[0]), at(q[1]), at(q[2])); (g.get(k) || g.set(k, []).get(k)).push(q); }
+    return a.pts.every((p) => {
+      for (let x = at(p[0] - tol); x <= at(p[0] + tol); x++) for (let y = at(p[1] - tol); y <= at(p[1] + tol); y++) for (let z = at(p[2] - tol); z <= at(p[2] + tol); z++) if ((g.get(key(x, y, z)) || []).some((q) => close(p, q))) return true;
+      return false;
+    });
+  }
+  // The twins of some shells ([{ faces, sig }]): [{ shell, T, image }], image counting from 1. One that would land on
+  // a shell already there isn't made.
+  function twinsOf(shells, planes) {
+    const out = [], seen = shells.map((s) => s.sig);
+    mirrorsOf(planes).forEach((T, image) => {
+      if (!image) return;
+      const made = [];
+      for (const shell of shells) { const sig = sigThrough(T, shell.sig); if (!seen.some((q) => sameShell(q, sig))) { made.push(sig); out.push({ shell, T, image }); } }
+      seen.push(...made);
+    });
+    return out;
+  }
+  const facesOf = (hull, x, planes) => (x.stations ? bodyFaces(x, hull, planes) : partFaces(x, hull, null, planes));
+  // Does x have a twin (through these planes: by default those it follows)?
+  const hasTwin = (hull, x, planes) => facesOf(hull, x, planes).some((f) => f.mirrored);
+  // Leave things out of the planes (one plane, or all of them), or put them back. A body's engines go with it.
+  function setFollow(hull, ids, follow, planeId) {
+    const q = new Set(ids); for (const e of hull.engines || []) if (q.has(e.body)) q.add(e.id);
+    for (const pl of symmetryOf(hull).planes) if (!planeId || pl.id === planeId) pl.skip = (pl.skip || []).filter((id) => !q.has(id)).concat(follow ? [] : [...q]);
+  }
+  const isOut = (hull, id) => symmetryOf(hull).planes.some((p) => (p.skip || []).includes(id));
+  // What's made from something is left out of the same planes.
+  function inheritPlanes(hull, from, to) { for (const pl of symmetryOf(hull).planes) if ((pl.skip || []).includes(from) && !pl.skip.includes(to)) pl.skip.push(to); }
+  // Leave x out of each of these planes that would give it a twin.
+  function leaveSingle(hull, x, planes = activePlanes(hull)) { for (const pl of planes) if (!(pl.skip || []).includes(x.id) && hasTwin(hull, x, [pl])) setFollow(hull, [x.id], false, pl.id); }
+  // Things that come as both halves of a pair already (a model with both sides in it) aren't given twins as well.
+  function settlePairs(hull, items) {
+    const sigs = new Map(items.map((x) => [x, shellsIn(facesOf(hull, x, []))]));
+    for (const pl of activePlanes(hull)) for (const x of items) if (!pl.skip.includes(x.id) && items.some((y) => y !== x && isImage(sigs.get(x), sigs.get(y), pl))) setFollow(hull, [x.id], false, pl.id);
+  }
+  const shellsIn = (faces) => { const m = new Map(); for (const f of faces) { const k = f.copy || 0; if (!m.has(k)) m.set(k, []); m.get(k).push(...f.pts); } return [...m.values()].map(shellSig); };
+  const isImage = (a, b, pl) => { if (!a.length || a.length !== b.length) return false; const T = mirrorsOf([pl])[1]; return a.every((s) => { const m = sigThrough(T, s); return b.some((q) => sameShell(m, q)); }); };
+  // The other way: parts and bodies left out of a plane that are each other's mirror image become one that follows it.
+  // (Bodies with engines are left be.) Returns the names of those that went.
+  function pairUp(hull, planeId) {
+    const gone = [], pl = symmetryOf(hull).planes.find((p) => p.id === planeId); if (!pl) return gone;
+    for (const key of ["parts", "bodies"]) {
+      const own = hull[key].filter((x) => pl.skip.includes(x.id) && !(hull.engines || []).some((e) => e.body === x.id)), sigs = new Map(own.map((x) => [x, shellsIn(facesOf(hull, x, []))])), dead = new Set();
+      for (const x of own) {
+        if (dead.has(x)) continue;
+        const y = own.find((z) => z !== x && !dead.has(z) && z.kind === x.kind && isImage(sigs.get(x), sigs.get(z), pl)); if (!y) continue;
+        dead.add(y); gone.push(y.name); setFollow(hull, [x.id], true, pl.id);
+      }
+      hull[key] = hull[key].filter((x) => !dead.has(x));
+    }
+    pruneSkips(hull);
+    return gone;
+  }
+  // Forget the ids of things that are gone.
+  function pruneSkips(hull) {
+    const ids = new Set([HULL_ID].concat(...[hull.parts, hull.bodies, hull.engines, hull.arcs, hull.pins].map((l) => (l || []).map((x) => x.id))));
+    for (const pl of symmetryOf(hull).planes) pl.skip = (pl.skip || []).filter((id) => ids.has(id));
+  }
+  // Parts and bodies lying across a plane they follow, so they run into their own twins: [names].
+  function straddling(hull, faces) {
+    const by = new Map(), out = [];
+    for (const f of faces) { const id = f.part || f.body; if (!id) continue; const e = by.get(id) || by.set(id, { pts: [], twin: false }).get(id); if (f.mirrored) e.twin = true; else e.pts.push(...f.pts); }
+    for (const x of itemsOf(hull)) { const e = by.get(x.id); if (e && e.twin && planesFor(hull, x.id).some((pl) => { const d = e.pts.map((p) => planeDist(pl, p)); return d.some((v) => v > 1) && d.some((v) => v < -1); })) out.push(x.name); }
+    return out;
+  }
+
+  // ---- twins made real, flipping, moving onto a plane
+  const FLIP_ROT = [[1, 0, 0], [0, -1, 0], [0, 0, 1]];
+  // Each copy of an array as a part of its own, in its place. Copies that were each other's twins stay out of the planes.
+  function bakeArray(hull, p) {
+    if (!p.array || num(p.array.count, 1) <= 1) return [p];
+    const twinned = new Set(partFaces(p, hull).filter((f) => f.mirrored).map((f) => f.copy)), i = hull.parts.indexOf(p), made = arrayCopies(p, hull), out = made.map((c, k) => {
+      const q = clone(c); delete q.copy; delete q.array; q.id = newId("pt"); q.name = `${p.name} ${k + 1}`; if (q.conform === undefined) delete q.conform; inheritPlanes(hull, p.id, q.id); return q;
+    });
+    hull.parts.splice(i, 1, ...out);
+    out.forEach((q, k) => { if (!twinned.has(made[k].copy)) leaveSingle(hull, q, planesFor(hull, q.id)); });
+    pruneSkips(hull);
+    return out;
+  }
+  // Can this part's array be put through T as an array? (Else it's baked first.)
+  const centreOnly = (T) => T.M[0][0] > 1 - 1e-9 && T.M[1][1] < -1 + 1e-9 && len(T.o) < 1e-6;
+  function arrayGoes(A, T) {
+    if (!A || num(A.count, 1) <= 1) return true;
+    if (A.kind === "spine") return centreOnly(T) && (!!A.fit || A.surface !== "side");
+    if (A.kind === "ring") return centreOnly(T) && !num(A.scaleStep);
+    return centreOnly(T) || !num(A.rotStep);
+  }
+  // x's image through T: a new part or body (and a mirrored copy of its model), not yet on the hull.
+  function imageItem(hull, x, T) {
+    const c = clone(x), odd = det3(T.M) < 0, s = styleOf(hull), S = [s.length, s.beam, s.height], go = (v) => asXYZ(unstylePoint(hull, through(T, styleScalePoint(hull, xyz(v)))));
+    c.id = newId(x.stations ? "bd" : "pt");
+    if (x.pos) c.pos = go(x.pos);
+    if (x.from && x.to) { c.from = go(x.from); c.to = go(x.to); }
+    const fitted = x.array && num(x.array.count, 1) > 1 && x.array.kind === "spine" && x.array.fit; // (its turn is in the surface's frame)
+    if (x.kind !== "strut") { const R = Axes.rotatorToMatrix(x.rot || {}); c.rot = rotatorOf(fitted ? matMul(matMul(FLIP_ROT, R), FLIP_ROT) : odd ? matMul(matMul(T.M, R), FLIP_ROT) : matMul(T.M, R)); }
+    if (x.array) {
+      const A = c.array; if (A.step) A.step = asXYZ(matApply(T.M, xyz(A.step).map((v, i) => v * S[i])).map((v, i) => v / (S[i] || 1)));
+      if (odd && num(A.rotStep)) A.rotStep = -A.rotStep;
+      if (fitted) { A.angle = tidy(180 - (A.angle !== undefined ? num(A.angle) : { top: 90, side: 0, bottom: -90 }[A.surface || "top"])); if (num(A.offset)) A.offset = -A.offset; }
+    }
+    for (const q of c.stations || []) {
+      q.id = newId("st"); if (!odd) continue;
+      q.y = -num(q.y) + 0;
+      if (q.ptsPort) { const K = q.ptsPort.length * 2, stb = halfProfile(q, K); q.pts = q.ptsPort; q.ptsPort = stb; q.shape = "custom"; }
+    }
+    const m = odd && x.kind === "mesh" && meshOf(hull, x.mesh);
+    if (m) {
+      const id = m.id + "-flip", was = m.id.endsWith("-flip") && meshOf(hull, m.id.slice(0, -5));
+      if (!was && !meshOf(hull, id)) hull.meshes.push(Object.assign(clone(m), { id, name: m.name + " (mirrored)", V: m.V.map((v, i) => (i % 3 === 1 ? -v + 0 : v)), faces: m.faces.map((f) => f.slice().reverse()), src: null }));
+      c.mesh = was ? was.id : id;
+    }
+    return c;
+  }
+  const SIDES = [["Port", "Starboard"], ["Left", "Right"], ["Dorsal", "Ventral"], ["Top", "Bottom"], ["Upper", "Lower"], ["Forward", "Aft"], ["Fore", "Aft"], ["Bow", "Stern"], ["Front", "Rear"]];
+  const SIDE_AXIS = [1, 1, 2, 2, 2, 0, 0, 0, 0];
+  // A name on the other side of the planes T goes through: Port -> Starboard, Dorsal -> Ventral, Forward -> Aft.
+  function swapSides(name, M) {
+    const to = {}; SIDES.forEach(([a, b], i) => { const x = SIDE_AXIS[i]; if (M[x][x] < -0.5) { to[a] = to[a] || b; to[b] = to[b] || a; } });
+    const words = Object.keys(to).sort((a, b) => b.length - a.length);
+    return words.length ? name.replace(new RegExp(words.join("|"), "g"), (w) => to[w]) : name;
+  }
+  // The twins of these parts, bodies, engines and arcs become things of their own; both sides then stay out of the
+  // planes. Returns { made: [new parts and bodies], kept: [names that can't be] }.
+  function makeReal(hull, ids) {
+    const q = new Set(ids), made = [], kept = [];
+    const name = (list, x, T) => { const s = swapSides(x.name, T.M); return uniqueIn(list.map((y) => y.name), s === x.name ? s + " mirrored" : s); };
+    for (const x0 of itemsOf(hull).filter((x) => q.has(x.id))) {
+      const planes = planesFor(hull, x0.id), Ts = mirrorsOf(planes).slice(1); if (!Ts.length || !hasTwin(hull, x0)) continue;
+      const list = x0.stations ? hull.bodies : hull.parts;
+      for (const x of x0.stations || Ts.every((T) => arrayGoes(x0.array, T)) ? [x0] : bakeArray(hull, x0)) {
+        const shown = new Set(facesOf(hull, x).filter((f) => f.mirrored).map((f) => f.image)), eng = x.stations ? hull.engines.filter((e) => e.body === x.id) : [];
+        const own = mirrorsOf(planesFor(hull, x.id));
+        const imgs = [...shown].map((i) => [own[i], imageItem(hull, x, own[i])]);
+        for (const [T, c] of imgs) {
+          c.name = name(list, x, T); list.push(c); made.push(c); setFollow(hull, [c.id], false);
+          if (T.M[0][0] > 1 - 1e-9) for (const e of eng) if (planesFor(hull, e.id).length) { const n = Object.assign(clone(e), engineOffset(hull, e, T), { id: newId("en"), body: c.id, name: name(hull.engines, e, T) }); hull.engines.push(n); setFollow(hull, [n.id], false); }
+        }
+        setFollow(hull, [x.id], false);
+      }
+    }
+    for (const e of (hull.engines || []).filter((x) => q.has(x.id))) {
+      const Ts = mirrorsOf(planesFor(hull, e.id)).slice(1), twins = engineBoxes(hull).filter((b) => b.id === e.id && b.twin); if (!twins.length) continue;
+      if (e.body || !Ts.every((T) => T.M[0][0] > 1 - 1e-9)) { kept.push(e.name); continue; }
+      const st = mainStern(hull), s = styleOf(hull);
+      for (const b of twins) { const n = Object.assign(clone(e), { id: newId("en"), Y: tidy(b.y / s.beam), Z: tidy((b.z - st.z) / s.height) }); n.name = uniqueIn(hull.engines.map((x) => x.name), e.name); hull.engines.push(n); setFollow(hull, [n.id], false); }
+      setFollow(hull, [e.id], false);
+    }
+    for (const a of hull.arcs.filter((x) => q.has(x.id))) {
+      const vs = arcViews(hull, a).filter((v, i) => i && v.k === i); if (!vs.length) continue;
+      for (const v of vs) { const c = Object.assign(clone(a), { id: newId("arc"), name: name(hull.arcs, a, v.T), yaw: v.arc.yaw, pitch: v.arc.pitch }); c.dir = Object.keys(DIRECTIONS).find((k) => sameAim({ yaw: DIRECTIONS[k][0], pitch: DIRECTIONS[k][1] }, c)) || "Custom"; hull.arcs.push(c); setFollow(hull, [c.id], false); }
+      setFollow(hull, [a.id], false);
+    }
+    return { made, kept };
+  }
+  // An engine's offset from its body's stern, through T.
+  function engineOffset(hull, e, T) { const s = styleOf(hull), d = matApply(T.M, [0, num(e.Y) * s.beam, num(e.Z) * s.height]); return { Y: tidy(d[1] / s.beam), Z: tidy(d[2] / s.height) }; }
+  // Move parts and bodies to the other side of a plane, in place. Arrays that can't go as they are come apart first.
+  // Returns the ids to select.
+  function flipItems(hull, ids, pl) {
+    const q = new Set(ids), T = mirrorsOf([pl])[1], out = [];
+    for (const x0 of itemsOf(hull).filter((x) => q.has(x.id))) for (const x of x0.stations || arrayGoes(x0.array, T) ? [x0] : bakeArray(hull, x0)) {
+      const c = imageItem(hull, x, T), sid = (x.stations || []).map((s) => s.id);
+      Object.assign(x, c, { id: x.id, name: swapSides(x.name, T.M) }); sid.forEach((id, i) => { x.stations[i].id = id; });
+      if (x.stations && T.M[0][0] > 1 - 1e-9) for (const e of hull.engines || []) if (e.body === x.id) Object.assign(e, engineOffset(hull, e, T));
+      out.push(x.id);
+    }
+    return out;
+  }
+  // Move parts and bodies square onto a plane, together (their middle goes onto it).
+  function ontoPlane(hull, ids, pl) {
+    const pv = pivotOf(hull, ids, true); if (!pv) return;
+    const d = mul(planeNormal(pl), -planeDist(pl, pv.p)), T = { M: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], o: d }, q = new Set(ids), go = (v) => asXYZ(unstylePoint(hull, through(T, styleScalePoint(hull, xyz(v)))));
+    for (const x of itemsOf(hull)) if (q.has(x.id)) { const x0 = clone(x); x.pos = go(x0.pos); if (x0.from && x0.to) { x.from = go(x0.from); x.to = go(x0.to); } }
+  }
+
+  // ---- files from before (format 3 and older): each part, body, engine and arc had a mirror flag, each hull and body a
+  // symmetric one. They become the centreline plane and what's left out of it, so the hull builds as it did. unset: what
+  // a missing flag means ((kind, x) => boolean; without it, things with no flag are left as they are).
+  const oldMirror = (kind, x) => kind === "body" || kind === "arc" || x.kind === "sponson"; // what the templates had
+  function adoptMirrors(hull, unset) {
+    const sy = symmetryOf(hull), pl = sy.planes.find(isCentre); if (!pl) return hull;
+    const take = (kind, x) => { const v = x.mirror; delete x.mirror; return v === undefined ? (unset ? !!unset(kind, x) : null) : !!v; };
+    const out = (id) => { if (!pl.skip.includes(id)) pl.skip.push(id); };
+    const free = hull.symmetric === false; if (free) out(HULL_ID); delete hull.symmetric;
+    for (const b of hull.bodies || []) {
+      if (b.symmetric === undefined ? unset : b.symmetric !== false) for (const s of b.stations) { s.y = 0; delete s.ptsPort; }
+      delete b.symmetric;
+      const m = take("body", b); if (m === null) continue;
+      if (!(m && Math.abs(styleScalePoint(hull, xyz(b.pos))[1]) > 1e-3) && hasTwin(hull, b, [pl])) out(b.id);
+    }
+    for (const p of hull.parts || []) if (take("part", p) === false && hasTwin(hull, p, [pl])) out(p.id);
+    for (const e of hull.engines || []) if (take("engine", e) === false && engineBoxes(Object.assign({}, hull, { engines: [e] })).length > 1) out(e.id);
+    for (const a of hull.arcs || []) { if (take("arc", a) === false || free) out(a.id); }
+    return hull;
+  }
+
   // ---------------------------------------------------------------- the hull: stations lofted along the spine
   // A station's half profile: K/2 points on the starboard side (y > 0), top to bottom, in [-1, 1] x [-1, 1]. The
-  // port side mirrors it (or, on an asymmetric hull, may be its own: ptsPort), so the top and bottom are flat edges,
+  // port side mirrors it (or, where the sides may differ, has its own: ptsPort), so the top and bottom are flat edges,
   // which take centreline sockets. fullness (-1..1) leans a poly or box profile toward a diamond (-) or a box (+).
   function boxHalf(m) {
     const c = 0.3;
@@ -678,6 +935,7 @@
     const halfW = (b) => Math.max(...b.stations.map((q) => num(q.w))) / 2;
     const mainBodies = [];
     let nacelles = null;
+    const single = (x) => { leaveSingle(h, x); return x; }; // on one side only
     if (A.prongs) {
       const t0 = Math.min(0.62, tMax - 0.12), side = at(t0, "side");
       const len = L * (1 - t0) * rr(0.95, 1.1), w = B * rr(0.22, 0.32), ht = H * rr(0.55, 0.8);
@@ -695,7 +953,7 @@
       if (q) {
         const b = scaleBody(newBody("boom", { X: 0, Y: 0, Z: 0 }), k * rr(0.9, 1.3)), far = add(q.p, [0, B * 0.4, 0]);
         b.pos = V(far); b.name = "Boom"; mainBodies.push(b);
-        h.parts.push(Object.assign(newPart("strut"), { name: "Boom strut", from: V(sub(q.p, mul(q.n, 30 * k))), to: V(far), size: { X: T(30 * k), Y: T(30 * k), Z: T(30 * k) }, mirror: true, layer: "Structure" }));
+        h.parts.push(Object.assign(newPart("strut"), { name: "Boom strut", from: V(sub(q.p, mul(q.n, 30 * k))), to: V(far), size: { X: T(30 * k), Y: T(30 * k), Z: T(30 * k) }, layer: "Structure" }));
       }
     }
     if (chance(A.nacelles)) {
@@ -706,7 +964,7 @@
       // the pylon: from the hull where a ray toward the nacelle meets it
       const tp = t + (200 * k) / L, q = hit(tp, Math.atan2(z - side[2], y) / D2R);
       const from = q ? sub(q.p, mul(q.n, 30 * k)) : [xOf(t) + 200 * k, side[1] * 0.6, side[2]];
-      h.parts.push(Object.assign(newPart("strut"), { name: "Nacelle pylon", from: V(from), to: { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }, size: { X: T(28 * k), Y: T(60 * k), Z: T(28 * k) }, mirror: true, layer: "Structure" }));
+      h.parts.push(Object.assign(newPart("strut"), { name: "Nacelle pylon", from: V(from), to: { X: T(xOf(t) + 200 * k), Y: T(y), Z: T(z) }, size: { X: T(28 * k), Y: T(60 * k), Z: T(28 * k) }, layer: "Structure" }));
     }
     h.bodies.push(...mainBodies);
     // --- parts: seated on the hull and its bodies; box-like ones conform (their undersides morphed onto it)
@@ -727,7 +985,7 @@
     }
     if (chance(A.sideIsland)) {
       const t = rr(0.25, 0.45), sz = H * rr(0.25, 0.45);
-      PS("block", seat(t, rr(55, 75), sunk(sz)), { name: "Island", size: { X: T(L * rr(0.08, 0.12)), Y: T(B * 0.12), Z: T(sz) }, taperX: 0.7, taperY: 0.8, mirror: true, conform: true, layer: "Structure" });
+      PS("block", seat(t, rr(55, 75), sunk(sz)), { name: "Island", size: { X: T(L * rr(0.08, 0.12)), Y: T(B * 0.12), Z: T(sz) }, taperX: 0.7, taperY: 0.8, conform: true, layer: "Structure" });
     }
     if (chance(A.dorsalFin)) {
       const t = rr(0.04, 0.16), fz = H * rr(0.4, 0.7);
@@ -735,7 +993,7 @@
     }
     if (chance(A.sideFins)) {
       const t = rr(0.04, 0.2), fz = H * rr(0.5, 0.8);
-      PS("curvedFin", seat(t, rr(-20, 20), sunk(fz)), { name: "Side fin", sweep: T(-80 * k), size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(fz) }, mirror: true });
+      PS("curvedFin", seat(t, rr(-20, 20), sunk(fz)), { name: "Side fin", sweep: T(-80 * k), size: { X: T(L * rr(0.08, 0.13)), Y: T(14 * k), Z: T(fz) } });
     }
     if (chance(A.ring)) {
       const t = rr(0.3, 0.6), sd = at(t, "side");
@@ -743,16 +1001,16 @@
     }
     if (chance(A.containers)) {
       const n = ri(3, 3 + Math.round(detail * 4)), t0 = rr(0.25, 0.4), t1 = Math.min(0.8, t0 + rr(0.25, 0.4)), cz = 70 * k;
-      P("box", { name: "Cargo", pos: { X: T(xOf(t1)), Y: 0, Z: 0 }, size: { X: T(L * (t1 - t0) / n * 0.8), Y: T(H * 0.35), Z: T(cz) }, mirror: true, conform: true, layer: "Detail",
+      P("box", { name: "Cargo", pos: { X: T(xOf(t1)), Y: 0, Z: 0 }, size: { X: T(L * (t1 - t0) / n * 0.8), Y: T(H * 0.35), Z: T(cz) }, conform: true, layer: "Detail",
         array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "side", fit: true, angle: T(rr(-10, 10)), scaleStep: 0, rotStep: 0 } });
     }
     // radiators: a comb of thin fins standing out of the hull
     // greebles get finer on bigger ships (more of them, smaller), so a capital ship's detail stays in scale
     const g = clamp(1.5 * Math.sqrt((TEMPLATE_LENGTH * FULL_SCALE) / L), 0.3, 1);
-    const radiators = (t, n, ang, f = 1) => P("box", { name: "Radiators", pos: { X: xOf(t), Y: 0, Z: 0 }, size: { X: T(8 * k * f), Y: T(H * rr(0.1, 0.2) * f), Z: T(25 * k * rr(0.7, 1.3) * f) }, mirror: true, conform: true, layer: "Greebles",
+    const radiators = (t, n, ang, f = 1) => P("box", { name: "Radiators", pos: { X: xOf(t), Y: 0, Z: 0 }, size: { X: T(8 * k * f), Y: T(H * rr(0.1, 0.2) * f), Z: T(25 * k * rr(0.7, 1.3) * f) }, conform: true, layer: "Greebles",
       array: { kind: "spine", count: n, from: xOf(t), to: T(Math.max(xOf(0.03), xOf(t) - (n - 1) * 30 * k * f)), surface: "side", fit: true, angle: T(ang), scaleStep: 0, rotStep: 0 } });
     // plating: thin plates morphed onto the hull along the spine
-    const plating = (name, t0, t1, n, ang, w, off = 0, f = 1) => P("plate", { name, pos: { X: xOf(t1), Y: 0, Z: 0 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(w), Z: T(rr(6, 12) * k * f) }, mirror: ang > -89 && ang < 89 || off !== 0, conform: true, layer: "Greebles",
+    const plating = (name, t0, t1, n, ang, w, off = 0, f = 1) => P("plate", { name, pos: { X: xOf(t1), Y: 0, Z: 0 }, size: { X: T(L * (t1 - t0) / n * rr(0.6, 0.9)), Y: T(w), Z: T(rr(6, 12) * k * f) }, conform: true, layer: "Greebles",
       array: { kind: "spine", count: n, from: xOf(t1), to: xOf(t0), surface: "top", fit: true, angle: T(ang), offset: T(off), scaleStep: 0, rotStep: 0 } });
     if (detail > 0.2) {
       const t0 = rr(0.45, 0.6), t1 = Math.min(tMax - 0.1, t0 + rr(0.15, 0.3));
@@ -766,9 +1024,9 @@
     }
     // --- engines: at the stern (two side by side on wide sterns), and on the nacelles
     const twin = chance(A.twinEngines);
-    if (twin) h.engines.push(newEngine({ name: "Main", Y: T(sternSt.w * 0.25), Z: 0, width: T(sternSt.w * 0.38), height: T(sternSt.h * 0.6), length: T(150 * k), mirror: true }));
+    if (twin) h.engines.push(newEngine({ name: "Main", Y: T(sternSt.w * 0.25), Z: 0, width: T(sternSt.w * 0.38), height: T(sternSt.h * 0.6), length: T(150 * k) }));
     else h.engines.push(newEngine({ name: "Main", Y: 0, Z: 0, width: T(sternSt.w * 0.7), height: T(sternSt.h * 0.7), length: T(150 * k) }));
-    if (nacelles) h.engines.push(newEngine({ name: "Nacelle", body: nacelles.id, Y: 0, Z: 0, width: T(nacelles.stations[nacelles.stations.length - 1].w * 0.8), height: T(nacelles.stations[nacelles.stations.length - 1].h * 0.8), length: T(80 * k), mirror: true }));
+    if (nacelles) h.engines.push(newEngine({ name: "Nacelle", body: nacelles.id, Y: 0, Z: 0, width: T(nacelles.stations[nacelles.stations.length - 1].w * 0.8), height: T(nacelles.stations[nacelles.stations.length - 1].h * 0.8), length: T(80 * k) }));
     // --- weapons: the class's loadout
     if (opts.weapons !== false) {
       const type = pick(["Ballistic_Hardpoint", "Energy_Hardpoint", "Missile_Hardpoint", "Ballistic_Hardpoint", "Energy_Hardpoint"]);
@@ -795,17 +1053,18 @@
       },
       () => { // a housing on top, off the centreline
         const t = rr(tLo, tHi), sd = at(t, "side"), sz = H * rr(0.06, 0.14) * g;
-        return PS("box", seat(t, 90, sunk(sz), null, sd[1] * top * rr(0.1, 0.75)), { name: "Housing", size: { X: T(L * rr(0.03, 0.07) * g), Y: T(B * rr(0.06, 0.14) * g), Z: T(sz) }, taperX: tidy(rr(0.7, 1), 2), taperY: tidy(rr(0.7, 1), 2), mirror: true, conform: true, layer: "Greebles" });
+        return PS("box", seat(t, 90, sunk(sz), null, sd[1] * top * rr(0.1, 0.75)), { name: "Housing", size: { X: T(L * rr(0.03, 0.07) * g), Y: T(B * rr(0.06, 0.14) * g), Z: T(sz) }, taperX: tidy(rr(0.7, 1), 2), taperY: tidy(rr(0.7, 1), 2), conform: true, layer: "Greebles" });
       },
       () => radiators(rr(tLo, tHi), ri(3, 7), rr(-30, 40), g), // a radiator bank on the side
       () => { // an antenna mast (now and then)
         if (R() < 0.5) return null;
         const t = rr(tLo, tHi), sd = at(t, "side"), hgt = H * rr(0.12, 0.3) * g;
-        return PS("cylinder", seat(t, 90, hgt / 2 - 5 * k * g, { Pitch: 90, Yaw: 0, Roll: 0 }, chance(0.5) ? 0 : sd[1] * top * rr(0.2, 0.6)), { name: "Antenna", size: { X: T(hgt), Y: T(10 * k * g), Z: T(10 * k * g) }, radius2: 0.5, segments: 4, layer: "Greebles" });
+        const mast = PS("cylinder", seat(t, 90, hgt / 2 - 5 * k * g, { Pitch: 90, Yaw: 0, Roll: 0 }, chance(0.5) ? 0 : sd[1] * top * rr(0.2, 0.6)), { name: "Antenna", size: { X: T(hgt), Y: T(10 * k * g), Z: T(10 * k * g) }, radius2: 0.5, segments: 4, layer: "Greebles" });
+        return mast && single(mast);
       },
       () => { // a tank half sunk into the side
         const t = rr(tLo, tHi), d = H * rr(0.12, 0.25) * g;
-        return PS("cylinder", seat(t, rr(-40, 30), d * 0.25), { name: "Tank", size: { X: T(L * rr(0.06, 0.12) * g), Y: T(d), Z: T(d) }, radius2: 1, segments: 6, mirror: true, layer: "Greebles" });
+        return PS("cylinder", seat(t, rr(-40, 30), d * 0.25), { name: "Tank", size: { X: T(L * rr(0.06, 0.12) * g), Y: T(d), Z: T(d) }, radius2: 1, segments: 6, layer: "Greebles" });
       },
       () => { // plating underneath
         const t0 = rr(tLo, tHi - 0.1), t1 = Math.min(tHi, t0 + rr(0.08, 0.2) * g), sd = at((t0 + t1) / 2, "side");
@@ -852,7 +1111,7 @@
       while (tris() > budget && h.parts.some((p) => p.layer === layer)) { const i = h.parts.map((p) => p.layer).lastIndexOf(layer); h.parts.splice(i, 1); }
     }
     while (tris() > budget && h.sides > 6) h.sides -= 2;
-    pruneMeshes(h);
+    pruneMeshes(h); pruneSkips(h);
     return h;
   }
   const uniqueIn = (names, base) => { const t = new Set(names); let n = base, i = 2; while (t.has(n)) n = base + " " + i++; return n; };
@@ -1055,35 +1314,38 @@
     if (surface === "bottom") return [x, 0, z - h / 2];
     return [x, 0, z + h / 2];
   }
-  // A part's faces in game space (each copy of its array, and the mirror of each when mirrored). The overall style
-  // scales apply (scale: the hull, for styleScalePoint).
-  function partFaces(part, hull, ctx) {
-    const out = [];
+  // A part's faces in game space: each copy of its array, and their twins through the planes it follows (planes: others
+  // instead). The overall style scales apply (scale: the hull, for styleScalePoint).
+  function partFaces(part, hull, ctx, planes = planesFor(hull, part.id)) {
+    const out = [], shells = [];
     const S = hull ? styleOf(hull) : STYLE_NEUTRAL;
     const scalePt = (p) => (hull ? styleScalePoint(hull, p) : p);
     const fits = hull && (part.conform || (part.array && part.array.fit));
     if (fits && !ctx) ctx = surfaceCtx(hull);
     for (const c of arrayCopies(part, hull, ctx)) {
-      let faces;
+      // plain: what tells the part's two sides apart, if not its faces: a round part's ends and radii (not its facets), a
+      // conformed one's shape before it's morphed (the surface under it is never quite even)
+      let faces, plain = null;
       if (c.kind === "strut") {
         const cs = Object.assign({}, c, {
           from: (() => { const q = scalePt([num(c.from?.X), num(c.from?.Y), num(c.from?.Z)]); return { X: q[0], Y: q[1], Z: q[2] }; })(),
           to: (() => { const q = scalePt([num(c.to?.X), num(c.to?.Y), num(c.to?.Z)]); return { X: q[0], Y: q[1], Z: q[2] }; })(),
         });
         faces = strutFaces(cs).map((f) => ({ pts: f.pts, key: f.key }));
+        if (num(c.size?.Y, 24) === num(c.size?.Z, 24)) { const r = num(c.size?.Y, 24) / 2; plain = [xyz(cs.from).concat(r), xyz(cs.to).concat(r)]; }
       } else {
         const sized = Object.assign({}, c, { size: { X: num(c.size?.X, 100) * S.length, Y: num(c.size?.Y, 100) * S.beam, Z: num(c.size?.Z, 100) * S.height } });
         if (c.kind === "ring") sized.size = { X: num(c.size?.X, 40) * S.length, Y: num(c.size?.Y, 300) * Math.min(S.beam, S.height), Z: num(c.size?.Z, 30) * Math.min(S.beam, S.height) };
         const R = Axes.rotatorToMatrix(c.rot || {});
         const ctr = scalePt([num(c.pos?.X), num(c.pos?.Y), num(c.pos?.Z)]);
-        if (c.conform && ctx && BOXY.includes(c.kind)) faces = conformFaces(sized, R, ctr, ctx);
+        if (c.conform && ctx && BOXY.includes(c.kind)) { faces = conformFaces(sized, R, ctr, ctx); plain = partLocal(sized, null).flatMap((f) => f.pts.map((p) => add(ctr, matApply(R, p)))); }
         else faces = partLocal(sized, c.kind === "mesh" ? meshOf(hull, c.mesh) : null).map((f) => ({ pts: f.pts.map((p) => add(ctr, matApply(R, p))), key: f.key }));
+        if (c.kind === "cylinder" && Math.abs(sized.size.Y - sized.size.Z) < 1e-6) { const r = sized.size.Y / 2; plain = [[-1, r], [1, r * Math.max(0, num(c.radius2, 1))]].map(([e, q]) => add(ctr, matApply(R, [(e * sized.size.X) / 2, 0, 0])).concat(q)); }
       }
-      const tagged = (fs, m) => orientShell(fs.map((f) => ({ pts: m ? f.pts.map(mirrorY) : f.pts.slice(), src: "part", part: part.id, layer: part.layer || "Detail", key: `${part.id}#${c.copy}:${f.key}${m ? "m" : ""}`, mirrored: !!m, copy: c.copy })));
-      out.push(...tagged(faces, false));
-      const off = faces.some((f) => f.pts.some((p) => Math.abs(p[1]) > 1e-3));
-      if (part.mirror && off) out.push(...tagged(faces, true));
+      out.push(...orientShell(faces.map((f) => ({ pts: f.pts.slice(), src: "part", part: part.id, layer: part.layer || "Detail", key: `${part.id}#${c.copy}:${f.key}`, mirrored: false, image: 0, copy: c.copy }))));
+      if (planes.length && faces.length) shells.push({ faces, copy: c.copy, sig: shellSig(plain || faces.flatMap((f) => f.pts)) });
     }
+    for (const { shell, T, image } of twinsOf(shells, planes)) out.push(...orientShell(shell.faces.map((f) => ({ pts: f.pts.map((p) => through(T, p)), src: "part", part: part.id, layer: part.layer || "Detail", key: `${part.id}#${shell.copy}:${f.key}m${image > 1 ? image : ""}`, mirrored: true, image, copy: shell.copy }))));
     return out;
   }
 
@@ -1092,7 +1354,7 @@
   // first asked for and kept (a few) while the hull's shape is the same.
   const BOXY = ["box", "block", "fin", "sponson", "wedge", "plate"];
   const surfaceCache = new Map();
-  const surfaceKey = (hull) => JSON.stringify([hull.stations, hull.bodies, hull.style, hull.base, hull.sides, hull.symmetric, hull.followSpine, hull.unit, (hull.meshes || []).map((m) => m.id + ":" + m.V.length)]);
+  const surfaceKey = (hull) => JSON.stringify([hull.stations, hull.bodies, hull.style, hull.base, hull.sides, hull.followSpine, hull.unit, activePlanes(hull).map((p) => [p.yaw, p.pitch, p.offset, p.skip.includes(HULL_ID), (hull.bodies || []).map((b) => p.skip.includes(b.id))]), (hull.meshes || []).map((m) => m.id + ":" + m.V.length)]);
   function withPoly(f) {
     if (f.poly) return f;
     const n = norm(newell(f.pts)), c = centroid(f.pts), fr = frameOf(n);
@@ -1282,7 +1544,7 @@
   function sandTris(tris, q = 0.05) {
     const V = [], map = new Map(), key = (p) => Math.round(p[0] / q) + "," + Math.round(p[1] / q) + "," + Math.round(p[2] / q);
     const id = (p) => { const k = key(p); let i = map.get(k); if (i === undefined) { i = V.length; map.set(k, i); V.push(p); } return i; };
-    let T = tris.map((t) => t.map(id)).filter(([a, b, c]) => a !== b && b !== c && a !== c);
+    let T = tris.map((t, i) => [...t.map(id), i]).filter(([a, b, c]) => a !== b && b !== c && a !== c);
     // a grid of the points, to find those on an edge
     const ext = [0, 1, 2].map((k) => V.reduce((m, p) => Math.max(m, p[k]), -Infinity) - V.reduce((m, p) => Math.min(m, p[k]), Infinity));
     const cell = Math.max(q * 4, Math.cbrt((ext[0] + 1) * (ext[1] + 1) * (ext[2] + 1) / Math.max(1, V.length)) * 2);
@@ -1300,18 +1562,18 @@
       }
       return out.sort((u, w) => u[0] - w[0]).map((u) => u[1]);
     };
-    const out = [];
-    for (const [a, b, c] of T) {
+    const out = [], from = []; // from: the input triangle each comes from
+    for (const [a, b, c, src] of T) {
       const ring = [a, ...onEdge(a, b), b, ...onEdge(b, c), c, ...onEdge(c, a)];
-      if (ring.length === 3) { out.push([a, b, c]); continue; }
+      if (ring.length === 3) { out.push([a, b, c]); from.push(src); continue; }
       // a fan from a corner that isn't on a split edge would leave slivers; ear-clip the ring in its own plane
       const n = norm(cross(sub(V[b], V[a]), sub(V[c], V[a]))), fr = frameOf(n);
-      for (const t of triangulate(ring.map((i) => to2(fr, V[a], V[i])))) out.push([ring[t[0]], ring[t[1]], ring[t[2]]]);
+      for (const t of triangulate(ring.map((i) => to2(fr, V[a], V[i])))) { out.push([ring[t[0]], ring[t[1]], ring[t[2]]]); from.push(src); }
     }
     const P = [], F = [];
     V.forEach((p) => P.push(p[0], p[1], p[2]));
     for (const t of out) F.push(...t);
-    return { P, F };
+    return { P, F, from };
   }
 
   // Units: each part's (and body's) copies, one shell each, in the styled space: { kind: part | body, ref, copy,
@@ -1321,8 +1583,8 @@
     for (const [kind, ref, faces] of faceSets) {
       const by = new Map();
       for (const f of faces) {
-        const k = (f.copy || 0) + (f.mirrored ? "m" : "");
-        if (!by.has(k)) by.set(k, { kind, ref, copy: f.copy || 0, mirrored: !!f.mirrored, faces: [] });
+        const k = (f.copy || 0) + ":" + (f.image || 0);
+        if (!by.has(k)) by.set(k, { kind, ref, copy: f.copy || 0, mirrored: !!f.mirrored, image: f.image || 0, faces: [] });
         by.get(k).faces.push(f.pts);
       }
       for (const u of by.values()) {
@@ -1375,21 +1637,14 @@
     const maxParts = num(opts.maxParts, 8), maxTris = num(opts.maxTris, 3000);
     const only = opts.only ? new Set(opts.only) : null;
     const S = styleOf(hull), f = styleFrame(hull), unit = unitOf(hull);
-    const mainFaces = () => (baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" }));
+    const mainFaces = () => (baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hullFree(hull), fullness: S.fullness, src: "hull" }));
     const mainG = () => { const g = toGroup(mainFaces().flatMap((x) => faceTris(x.pts))); g.bvh = buildBVH(g.flat, g.n); return g; };
     const span = () => { const g = mainG(); return Math.max(g.mx[0] - g.mn[0], 1); };
     const partUnits = () => unitsOf(hull, hull.parts.map((p) => ["part", p, partFaces(p, hull)]));
     const bodyUnits = () => unitsOf(hull, (hull.bodies || []).map((b) => ["body", b, bodyFaces(b, hull)]));
     const pad = (u) => Math.max(2 * unit, Math.min(0.02 * u.size, 10 * unit));
     // a part's array, baked into one part per copy (each copy's own place and turn)
-    const bake = (p) => {
-      if (!p.array || num(p.array.count, 1) <= 1) return [p];
-      const i = hull.parts.indexOf(p), copies = arrayCopies(p, hull).map((c, k) => {
-        const q = clone(c); delete q.copy; delete q.array; q.id = newId("pt"); q.name = `${p.name} ${k + 1}`; if (q.conform === undefined) delete q.conform; return q;
-      });
-      hull.parts.splice(i, 1, ...copies);
-      return copies;
-    };
+    const bake = (p) => { const made = bakeArray(hull, p); if (only && only.has(p.id)) for (const q of made) only.add(q.id); return made; };
     // move a part or body by d (styled space)
     const shift = (kind, ref, d) => {
       const mv = (P) => { const w = styleScalePoint(hull, [num(P.X), num(P.Y), num(P.Z)], f), q = unstylePoint(hull, add(w, d), f); return { X: tidy(q[0], 1), Y: tidy(q[1], 1), Z: tidy(q[2], 1) }; };
@@ -1399,6 +1654,7 @@
     const remove = (kind, ref) => {
       if (kind === "part") hull.parts = hull.parts.filter((x) => x !== ref);
       else { hull.bodies = hull.bodies.filter((x) => x !== ref); hull.engines = (hull.engines || []).filter((e) => e.body !== ref.id); }
+      pruneSkips(hull);
     };
     const mine = (u) => u.kind === "body" || !only || only.has(u.ref.id);
 
@@ -1479,10 +1735,10 @@
           const us = all.filter((u) => set.has(u.ref));
           // a cluster too big to merge well is left as it is (and reported)
           if (parts.length > maxParts || us.reduce((n, u) => n + u.tris.length, 0) > maxTris) { report.skipped.push(parts.map((p) => p.name)); continue; }
-          // one side only (mirrored) when every part is mirrored and the originals keep to one side of the centreline
-          const orig = us.filter((u) => !u.mirrored);
-          const side = (u) => (u.mn[1] > 1e-3 ? 1 : u.mx[1] < -1e-3 ? -1 : 0);
-          const oneSide = parts.every((p) => p.mirror) && orig.every((u) => side(u) !== 0 && side(u) === side(orig[0])) && us.some((u) => u.mirrored);
+          // one side only when every part follows the same planes and the originals keep to one side of each
+          const orig = us.filter((u) => !u.mirrored), planes = planesFor(hull, parts[0].id), same = (p) => { const q = planesFor(hull, p.id); return q.length === planes.length && q.every((x, i) => x === planes[i]); };
+          const side = (u, pl) => { const d = u.pts.map((p) => planeDist(pl, p)); return d.every((v) => v > 1e-3) ? 1 : d.every((v) => v < -1e-3) ? -1 : 0; };
+          const oneSide = parts.every(same) && planes.every((pl) => orig.every((u) => side(u, pl) !== 0 && side(u, pl) === side(orig[0], pl))) && us.some((u) => u.mirrored);
           const use = oneSide ? orig : us;
           // merged at the templates' size (1 / unit), where the weld and cut tolerances suit it, then brought back
           const tris = csgUnion(use.map((u) => (unit === 1 ? u.tris : u.tris.map((t) => t.map((p) => mul(p, 1 / unit))))));
@@ -1498,10 +1754,12 @@
           const layer = parts.map((p) => p.layer || "Detail").sort((a, b) => (rank[a] ?? 1) - (rank[b] ?? 1))[0];
           hull.meshes = hull.meshes || [];
           hull.meshes.push(m);
-          const np = newMeshPart(m, built.centre, { name: uniqueIn(hull.parts.filter((p) => !set.has(p)).map((p) => p.name), `Merged ${parts[0].name}`), layer, mirror: oneSide, group: parts[0].group || "" });
+          const np = newMeshPart(m, built.centre, { name: uniqueIn(hull.parts.filter((p) => !set.has(p)).map((p) => p.name), `Merged ${parts[0].name}`), layer, group: parts[0].group || "" });
           const at = Math.min(...parts.map((p) => hull.parts.indexOf(p)));
           hull.parts = hull.parts.filter((p) => !set.has(p));
           hull.parts.splice(Math.min(at, hull.parts.length), 0, np);
+          inheritPlanes(hull, parts[0].id, np.id); if (!oneSide) leaveSingle(hull, np);
+          pruneSkips(hull);
           report.merged.push(parts.map((p) => p.name));
         }
         break;
@@ -1512,17 +1770,18 @@
 
   // ---------------------------------------------------------------- bodies
   // A body's stations (the overall style scales applied), lofted in its own frame, then rotated and moved into place.
-  function bodyFaces(body, hull) {
+  // Its sides may differ: a station with a Y or a port profile of its own.
+  function bodyFaces(body, hull, planes = planesFor(hull, body.id)) {
     const S = hull ? styleOf(hull) : STYLE_NEUTRAL;
     const st = body.stations.map((s) => Object.assign({}, s, { x: num(s.x) * S.length, w: num(s.w) * S.beam, h: num(s.h) * S.height, z: num(s.z) * S.height, y: num(s.y) * S.beam }));
     if (body.followSpine) spinePitches(st).forEach((p, i) => { st[i].pitch = p; });
-    const local = loftStations(st, { sides: body.sides, asymmetric: body.symmetric === false, src: "body", keyPrefix: body.id + ":" });
+    const local = loftStations(st, { sides: body.sides, asymmetric: true, src: "body", keyPrefix: body.id + ":" });
     const R = Axes.rotatorToMatrix(body.rot || {});
     const c = hull ? styleScalePoint(hull, [num(body.pos?.X), num(body.pos?.Y), num(body.pos?.Z)]) : [num(body.pos?.X), num(body.pos?.Y), num(body.pos?.Z)];
     const world = local.map((f) => ({ pts: f.pts.map((p) => add(c, matApply(R, p))), key: f.key }));
-    const tag = (fs, m) => orientShell(fs.map((f) => ({ pts: m ? f.pts.map(mirrorY) : f.pts.slice(), src: "body", body: body.id, layer: body.layer || "Structure", key: f.key + (m ? "m" : ""), mirrored: !!m })));
-    const out = tag(world, false);
-    if (body.mirror && Math.abs(c[1]) > 1e-3) out.push(...tag(world, true));
+    const tag = (T, image) => orientShell(world.map((f) => ({ pts: T ? f.pts.map((p) => through(T, p)) : f.pts.slice(), src: "body", body: body.id, layer: body.layer || "Structure", key: f.key + (image ? "m" + (image > 1 ? image : "") : ""), mirrored: !!image, image })));
+    const out = tag(null, 0);
+    if (planes.length && world.length) for (const t of twinsOf([{ sig: shellSig(world.flatMap((f) => f.pts)) }], planes)) out.push(...tag(t.T, t.image));
     return out;
   }
   // Each station's ring as drawn in the view (world space), for the main hull and every body: [{ owner, id, ring,
@@ -1530,7 +1789,7 @@
   function stationRings(hull) {
     const out = [];
     const K = clamp(Math.round(num(hull.sides, 8) / 2) * 2, 4, 32);
-    const eff = baseOf(hull) ? [] : effectiveStations(hull), asym = hull.symmetric === false, S = styleOf(hull);
+    const eff = baseOf(hull) ? [] : effectiveStations(hull), asym = hullFree(hull), S = styleOf(hull);
     eff.forEach((e, i) => {
       const r = ring(e, K, { asymmetric: asym, fullness: S.fullness });
       out.push({ owner: null, id: hull.stations[i].id, ring: r, top: [e.x, asym ? num(e.y) : 0, Math.max(...r.map((p) => p[2]))], centre: [e.x, asym ? num(e.y) : 0, e.z], station: e, sides: K, asymmetric: asym });
@@ -1542,8 +1801,8 @@
       const R = Axes.rotatorToMatrix(b.rot || {}), c = styleScalePoint(hull, [num(b.pos?.X), num(b.pos?.Y), num(b.pos?.Z)]);
       const tw = (p) => add(c, matApply(R, p));
       st.forEach((e, i) => {
-        const r = ring(e, Kb, { asymmetric: b.symmetric === false }).map(tw);
-        out.push({ owner: b.id, id: b.stations[i].id, ring: r, top: r.reduce((m, p) => (p[2] > m[2] ? p : m), r[0]), centre: tw([e.x, 0, e.z]), station: e, sides: Kb, rot: R, origin: c, asymmetric: b.symmetric === false });
+        const r = ring(e, Kb, { asymmetric: true }).map(tw);
+        out.push({ owner: b.id, id: b.stations[i].id, ring: r, top: r.reduce((m, p) => (p[2] > m[2] ? p : m), r[0]), centre: tw([e.x, 0, e.z]), station: e, sides: Kb, rot: R, origin: c, asymmetric: true });
       });
     }
     return out;
@@ -1566,7 +1825,7 @@
     return { x: num(s.x), z: num(s.z) };
   }
   // Each engine's keep-out box: from the stern of the main hull (or its body) forward, centred (Y, Z) off the stern's
-  // middle. A mirrored engine off the centreline has a twin.
+  // middle, and its twins through the planes it follows (one mirrored fore and aft faces the other way).
   function engineBoxes(hull) {
     const out = [];
     const S = styleOf(hull);
@@ -1584,9 +1843,13 @@
         }
       }
       const W = num(e.width) * S.beam, H = num(e.height) * S.height, Ln = num(e.length) * S.length;
-      const box = (y) => ({ id: e.id, name: e.name, min: [aft - unitOf(hull), y - W / 2, zc - H / 2], max: [aft + Ln, y + W / 2, zc + H / 2], aft, y, z: zc });
-      out.push(box(yc));
-      if (e.mirror && Math.abs(yc) > 1e-3) out.push(Object.assign(box(-yc), { twin: true }));
+      const lo = [aft - unitOf(hull), yc - W / 2, zc - H / 2], hi = [aft + Ln, yc + W / 2, zc + H / 2], at = [aft, yc, zc], seen = [];
+      for (const T of mirrorsOf(planesFor(hull, e.id))) {
+        const p = through(T, at); if (seen.some((q) => len(sub(p, q)) < 0.5)) continue;
+        const cs = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => through(T, [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]])), X = norm(matApply(T.M, [1, 0, 0])), Y = norm(cross(Math.abs(X[2]) < 0.99 ? [0, 0, 1] : [1, 0, 0], X));
+        const b = { id: e.id, name: e.name, min: [0, 1, 2].map((a) => Math.min(...cs.map((q) => q[a]))), max: [0, 1, 2].map((a) => Math.max(...cs.map((q) => q[a]))), aft: p[0], y: p[1], z: p[2], rot: roundRot(Axes.axesToRotator(X, Y, cross(X, Y))) };
+        out.push(seen.length ? Object.assign(b, { twin: true }) : b); seen.push(p);
+      }
     }
     return out;
   }
@@ -1594,7 +1857,7 @@
   const inBox = (p, b, pad = 0) => p[0] >= b.min[0] - pad && p[0] <= b.max[0] + pad && p[1] >= b.min[1] - pad && p[1] <= b.max[1] + pad && p[2] >= b.min[2] - pad && p[2] <= b.max[2] + pad;
   // Engine sockets: the first is EngineSocket (as the game's ShipClass expects), the rest EngineSocket_02, _03 ...
   function engineSockets(hull) {
-    return engineBoxes(hull).map((b, i) => ({ Name: i === 0 ? "EngineSocket" : `EngineSocket_${String(i + 1).padStart(2, "0")}`, Location: { X: tidy(b.aft), Y: tidy(b.y), Z: tidy(b.z) }, Rotation: { Pitch: 0, Yaw: 0, Roll: 0 } }));
+    return engineBoxes(hull).map((b, i) => ({ Name: i === 0 ? "EngineSocket" : `EngineSocket_${String(i + 1).padStart(2, "0")}`, Location: { X: tidy(b.aft), Y: tidy(b.y), Z: tidy(b.z) }, Rotation: b.rot }));
   }
   const engineSocket = (hull) => engineSockets(hull)[0] || null;
 
@@ -1602,7 +1865,7 @@
   // The main hull's and the bodies' faces (what parts sit on).
   function shellFaces(hull) {
     const S = styleOf(hull);
-    const faces = baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: S.fullness, src: "hull" });
+    const faces = baseOf(hull) ? baseFaces(hull) : loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hullFree(hull), fullness: S.fullness, src: "hull" });
     for (const f of faces) f.layer = "Structure";
     for (const b of hull.bodies || []) faces.push(...bodyFaces(b, hull));
     return faces;
@@ -1624,7 +1887,7 @@
     return faces;
   }
   // The main hull's faces alone (tests, the station view).
-  const loftFaces = (hull) => loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hull.symmetric === false, fullness: styleOf(hull).fullness, src: "hull" });
+  const loftFaces = (hull) => loftStations(effectiveStations(hull), { sides: hull.sides, asymmetric: hullFree(hull), fullness: styleOf(hull).fullness, src: "hull" });
 
   // ---------------------------------------------------------------- reference underlay (an OBJ, e.g. a converted EVE hull)
   // parseOBJ: positions and triangles (polygons fanned). Only v and f lines are read.
@@ -2089,7 +2352,7 @@
   }
   // A part placing a model: its centre at pos, its box's size, unrotated.
   function newMeshPart(mesh, pos, o = {}) {
-    return Object.assign({ id: newId("pt"), name: mesh.name || "Model", kind: "mesh", mesh: mesh.id, pos: { X: tidy(num(pos[0]), 2), Y: tidy(num(pos[1]), 2), Z: tidy(num(pos[2]), 2) }, size: clone(mesh.size), rot: { Pitch: 0, Yaw: 0, Roll: 0 }, mirror: false, layer: "Detail", group: "" }, o);
+    return Object.assign({ id: newId("pt"), name: mesh.name || "Model", kind: "mesh", mesh: mesh.id, pos: { X: tidy(num(pos[0]), 2), Y: tidy(num(pos[1]), 2), Z: tidy(num(pos[2]), 2) }, size: clone(mesh.size), rot: { Pitch: 0, Yaw: 0, Roll: 0 }, layer: "Detail", group: "" }, o);
   }
   // The cut through some faces at x: segments [[y, z], [y, z]].
   function sliceFaces(faces, x) {
@@ -2127,16 +2390,18 @@
   }
   const xyz = (v) => [num(v && v.X), num(v && v.Y), num(v && v.Z)], asXYZ = (a) => ({ X: tidy(a[0]), Y: tidy(a[1]), Z: tidy(a[2]) });
   // What turning or scaling these goes about, in game space (style applied): { p, R }. One thing turns about its own
-  // place (a strut, its middle) and its own axes; several, about the middle of their places and the ship's axes, on the
-  // centreline when only some of them are mirrored (so a set stays a set).
-  function pivotOf(hull, ids) {
+  // place (a strut, its middle) and its own axes; several, about the middle of their places and the ship's axes, on
+  // a plane when only some of them have a twin through it (so a set about it stays one; loose: not that).
+  function pivotOf(hull, ids, loose) {
     const q = new Set(ids), own = itemsOf(hull).filter((x) => q.has(x.id)); if (!own.length) return null;
     const at = own.map((x) => styleScalePoint(hull, x.kind === "strut" && x.from && x.to ? mul(add(xyz(x.from), xyz(x.to)), 0.5) : xyz(x.pos)));
     if (own.length === 1) return { p: at[0], R: Axes.rotatorToMatrix((own[0].kind !== "strut" && own[0].rot) || {}) };
     const p = [0, 1, 2].map((i) => (Math.min(...at.map((a) => a[i])) + Math.max(...at.map((a) => a[i]))) / 2);
-    if (own.some((x) => x.mirror) && own.some((x) => !x.mirror)) p[1] = 0;
+    if (!loose) for (const pl of activePlanes(hull)) if (isSet(hull, own, [pl])) { const d = mul(planeNormal(pl), planeDist(pl, p)); for (let i = 0; i < 3; i++) p[i] -= d[i]; }
     return { p, R: Axes.rotatorToMatrix({}) };
   }
+  // Are these a set about a plane: some with twins, some without?
+  function isSet(hull, own, planes) { const t = own.map((x) => hasTwin(hull, x, planes.filter((pl) => !pl.skip.includes(x.id)))); return t.includes(true) && t.includes(false); }
   // x's places (its own, a strut's ends, a line array's step) put through the matrix M about pivot p, from where x0's are.
   // An array along the hull keeps to the hull: its run only shifts with the part.
   function placeItem(hull, x, x0, M, p) {
@@ -2188,7 +2453,7 @@
       if (own.length > 1 && own.every((x) => q.has(x.id))) groups[g] = freeName(itemsOf(hull).map((x) => x.group).concat(Object.values(groups)), g);
     }
     for (const list of [hull.parts, hull.bodies]) for (const x of list.filter((y) => q.has(y.id))) {
-      const c = clone(x); c.id = newId(x.stations ? "bd" : "pt"); c.name = freeName(list.map((y) => y.name), x.name);
+      const c = clone(x); c.id = newId(x.stations ? "bd" : "pt"); inheritPlanes(hull, x.id, c.id); c.name = freeName(list.map((y) => y.name), x.name);
       if (c.group && groups[c.group]) c.group = groups[c.group];
       for (const s of c.stations || []) s.id = newId("st");
       moveItem(c, x, d); list.push(c); out.push(c);
@@ -2199,16 +2464,18 @@
     const q = new Set(ids);
     hull.parts = hull.parts.filter((x) => !q.has(x.id)); hull.bodies = hull.bodies.filter((x) => !q.has(x.id));
     for (const e of hull.engines || []) if (q.has(e.body)) e.body = null;
+    pruneSkips(hull);
   }
-  // Parts and bodies bundled as a piece, its origin their bottom centre. Some mirrored and some not is a set about the
-  // centreline (a bridge and a pair of pods): that one keeps its mirroring, and goes on the centreline (placePiece).
+  // Parts and bodies bundled as a piece, its origin their bottom centre. Some with a twin and some without is a set about
+  // the centreline (a bridge and a pair of pods): it keeps what was left out (solo), and goes on the centreline
+  // (placePiece).
   function bundlePiece(hull, name, ids) {
     const q = new Set(ids), own = itemsOf(hull).filter((x) => q.has(x.id)), mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity];
     if (!own.length) return null;
-    const both = own.some((x) => x.mirror) && own.some((x) => !x.mirror);
+    const cl = activePlanes(hull).filter(isCentre), both = cl.length > 0 && isSet(hull, own, cl), pair = new Set(own.filter((x) => both && hasTwin(hull, x, cl.filter((pl) => !pl.skip.includes(x.id)))));
     const see = (x, y, z, low) => { mn[0] = Math.min(mn[0], x); mx[0] = Math.max(mx[0], x); mn[1] = Math.min(mn[1], y); mx[1] = Math.max(mx[1], y); if (low) mn[2] = Math.min(mn[2], z); };
     for (const x of own) {
-      const p = x.pos || {}, s = x.size || {}, low = !both || !x.mirror; // (a set sits on what's in its middle: the bridge, not the pods hanging lower)
+      const p = x.pos || {}, s = x.size || {}, low = !both || !pair.has(x); // (a set sits on what's in its middle: the bridge, not the pods hanging lower)
       if (x.stations) see(num(p.X), num(p.Y), num(p.Z) + Math.min(0, ...x.stations.map((t) => num(t.z) - num(t.h) / 2)), low);
       else if (x.from && x.to) for (const e of [x.from, x.to]) see(num(e.X), num(e.Y), num(e.Z) - num(s.Z) / 2, low);
       else see(num(p.X), num(p.Y), num(p.Z) - num(s.Z) / 2, low);
@@ -2231,8 +2498,10 @@
   }
   // A piece's parts and bodies placed at point p on a surface with normal n (game space): copies with new ids, their
   // positions and rotations turned so the piece's Z follows n (and its X the ship's X as near as it can).
+  // opts: { tris (a set's: the surface to sit on), group, single: this side only }
   function placePiece(hull, piece, p, n, opts = {}) {
-    const set = piece.symmetric && opts.mirror === undefined; // about the centreline: each keeps its own mirroring
+    piece = adoptPiece(piece);
+    const set = piece.symmetric && !opts.single && activePlanes(hull).some(isCentre), solo = new Set(piece.solo || []), lone = [];
     if (set) { const at = onCentreline(opts.tris || [], p, n); p = at.p; n = at.n; }
     const Z = norm(n);
     let X = sub([1, 0, 0], mul(Z, Z[0]));
@@ -2242,15 +2511,14 @@
     const A = matCols(X, Y, Z);
     const at = (q) => add(p, matApply(A, [num(q.X), num(q.Y), num(q.Z)]));
     const V = (a) => ({ X: tidy(a[0]), Y: tidy(a[1]), Z: tidy(a[2]) });
-    const mirror = opts.mirror !== undefined ? opts.mirror : Math.abs(p[1]) > 1;
     const group = opts.group || safeName(piece.name) + "_" + Math.random().toString(36).slice(2, 5);
     const parts = (piece.parts || []).map((src) => {
-      const c = clone(src); c.id = newId("pt");
+      const c = clone(src); c.id = newId("pt"); if (solo.has(src.id)) lone.push(c);
       c.pos = V(at(c.pos || {}));
       if (c.from) c.from = V(at(c.from));
       if (c.to) c.to = V(at(c.to));
       c.rot = rotatorOf(matMul(A, Axes.rotatorToMatrix(c.rot || {})));
-      c.mirror = set ? !!src.mirror : mirror; c.group = group;
+      c.group = group;
       if (c.array && c.array.rel) { // saved from the piece's origin (older pieces' arrays are as they were on their hull)
         delete c.array.rel;
         if (c.array.kind === "spine") { for (const k of ["from", "to"]) if (typeof c.array[k] === "number") c.array[k] = tidy(c.array[k] + p[0]); }
@@ -2259,28 +2527,40 @@
       return c;
     });
     const bodies = (piece.bodies || []).map((src) => {
-      const c = clone(src); c.id = newId("bd");
+      const c = clone(src); c.id = newId("bd"); if (solo.has(src.id)) lone.push(c);
       for (const s of c.stations) s.id = newId("st");
       c.pos = V(at(c.pos || {}));
       c.rot = rotatorOf(matMul(A, Axes.rotatorToMatrix(c.rot || {})));
-      c.mirror = set ? !!src.mirror : mirror; c.group = group;
+      c.group = group;
       return c;
     });
     hull.parts.push(...parts); hull.bodies.push(...bodies);
     hull.meshes = hull.meshes || [];
     for (const m of piece.meshes || []) if (!meshOf(hull, m.id)) hull.meshes.push(clone(m));
+    // the hull's symmetry gives them their twins; on a plane itself (not a set about it) a piece stays as it was made
+    const made = parts.concat(bodies);
+    if (opts.single) setFollow(hull, made.map((x) => x.id), false);
+    else if (set) for (const x of lone) leaveSingle(hull, x);
+    else for (const pl of activePlanes(hull)) if (Math.abs(planeDist(pl, p)) <= 1) for (const x of made) leaveSingle(hull, x, [pl]);
     return { parts, bodies, group };
   }
+  // A piece saved with mirror flags (before format 4).
+  function adoptPiece(piece) {
+    const all = piece.parts.concat(piece.bodies || []); if (!all.some((x) => x.mirror !== undefined || x.symmetric !== undefined)) return piece;
+    const c = clone(piece); if (c.symmetric) c.solo = all.filter((x) => !x.mirror).map((x) => x.id);
+    for (const x of c.parts.concat(c.bodies || [])) { if (x.stations && x.symmetric !== false) for (const s of x.stations) { s.y = 0; delete s.ptsPort; } delete x.mirror; delete x.symmetric; }
+    return c;
+  }
   // Parts and bodies of the hull saved as a piece, moved so `origin` (game cm) is the piece's origin (no rotation).
-  // keepMirror: a set about the centreline.
-  function pieceFrom(hull, name, partIds, bodyIds, origin, keepMirror) {
+  // set: one about the centreline.
+  function pieceFrom(hull, name, partIds, bodyIds, origin, set) {
     const o = origin || [0, 0, 0];
     const rel = (q) => ({ X: tidy(num(q.X) - o[0]), Y: tidy(num(q.Y) - o[1]), Z: tidy(num(q.Z) - o[2]) });
-    const parts = hull.parts.filter((x) => partIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); if (c.from) c.from = rel(c.from); if (c.to) c.to = rel(c.to); c.mirror = !!keepMirror && !!c.mirror; c.group = ""; if (c.array) { c.array.rel = true; if (c.array.kind === "spine") for (const k of ["from", "to"]) if (typeof c.array[k] === "number") c.array[k] = tidy(c.array[k] - o[0]); } return c; });
-    const bodies = hull.bodies.filter((x) => bodyIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); c.mirror = !!keepMirror && !!c.mirror; c.group = ""; return c; });
+    const parts = hull.parts.filter((x) => partIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); if (c.from) c.from = rel(c.from); if (c.to) c.to = rel(c.to); c.group = ""; if (c.array) { c.array.rel = true; if (c.array.kind === "spine") for (const k of ["from", "to"]) if (typeof c.array[k] === "number") c.array[k] = tidy(c.array[k] - o[0]); } return c; });
+    const bodies = hull.bodies.filter((x) => bodyIds.includes(x.id)).map((x) => { const c = clone(x); c.pos = rel(c.pos); c.group = ""; return c; });
     const meshes = [...new Set(parts.filter((p) => p.kind === "mesh").map((p) => p.mesh))].map((id) => meshOf(hull, id)).filter(Boolean);
     const pc = makePiece(name, { parts, bodies, meshes });
-    if (keepMirror) pc.symmetric = true;
+    if (set) { pc.symmetric = true; pc.solo = parts.concat(bodies).map((x) => x.id).filter((id) => isOut(hull, id)); }
     return pc;
   }
   // The starter pieces (their own frames: origin on the hull, Z out of it).
@@ -2358,6 +2638,42 @@
     }
     return true;
   }
+  // Is anything hit along d (unit) from o, between eps and tmax? As rayHit, but it stops at the first triangle found.
+  const rayStack = new Int32Array(256);
+  function rayBlocked(groups, o, d, tmax = Infinity, eps = 0.05) {
+    const ox = o[0], oy = o[1], oz = o[2], dx = d[0], dy = d[1], dz = d[2];
+    const test = (f, b) => {
+      const ax = f[b], ay = f[b + 1], az = f[b + 2], e1x = f[b + 3] - ax, e1y = f[b + 4] - ay, e1z = f[b + 5] - az, e2x = f[b + 6] - ax, e2y = f[b + 7] - ay, e2z = f[b + 8] - az;
+      const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
+      if (det < 1e-12 && det > -1e-12) return false;
+      const inv = 1 / det, tx = ox - ax, ty = oy - ay, tz = oz - az, u = (tx * px + ty * py + tz * pz) * inv;
+      if (u < 0 || u > 1) return false;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (dx * qx + dy * qy + dz * qz) * inv;
+      if (v < 0 || u + v > 1) return false;
+      const k = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      return k > eps && k < tmax;
+    };
+    const fx = Math.abs(dx) < 1e-12, fy = Math.abs(dy) < 1e-12, fz = Math.abs(dz) < 1e-12, ix0 = 1 / dx, iy0 = 1 / dy, iz0 = 1 / dz;
+    for (const g of groups) {
+      if (!rayBox(o, d, g.mn, g.mx, tmax)) continue;
+      const f = g.flat;
+      if (!g.bvh) { for (let i = 0; i < g.n; i++) if (test(f, i * 9)) return true; continue; }
+      if (!g.n) continue;
+      const { box, A, B, ix } = g.bvh; let top = 0; rayStack[top++] = 0;
+      while (top) {
+        const id = rayStack[--top], q = id * 6; let t0 = 1e-6, t1 = tmax, a, b;
+        if (fx) { if (ox < box[q] - 1e-6 || ox > box[q + 3] + 1e-6) continue; }
+        else { a = (box[q] - ox) * ix0; b = (box[q + 3] - ox) * ix0; if (a > b) { const s = a; a = b; b = s; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
+        if (fy) { if (oy < box[q + 1] - 1e-6 || oy > box[q + 4] + 1e-6) continue; }
+        else { a = (box[q + 1] - oy) * iy0; b = (box[q + 4] - oy) * iy0; if (a > b) { const s = a; a = b; b = s; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
+        if (fz) { if (oz < box[q + 2] - 1e-6 || oz > box[q + 5] + 1e-6) continue; }
+        else { a = (box[q + 2] - oz) * iz0; b = (box[q + 5] - oz) * iz0; if (a > b) { const s = a; a = b; b = s; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
+        if (t0 > t1 + 1e-6) continue;
+        if (A[id] < 0) { for (let k = -A[id] - 1; k < B[id]; k++) if (test(f, ix[k] * 9)) return true; } else { rayStack[top++] = A[id]; rayStack[top++] = B[id]; }
+      }
+    }
+    return false;
+  }
   // Nearest hit distance along d (unit) from o, or Infinity. eps skips hits right at the start. out (optional) gets the
   // hit triangle's unit normal (out.n), facing back along the ray.
   function rayHit(groups, o, d, tmax = Infinity, eps = 0.05, out = null) {
@@ -2408,7 +2724,7 @@
     }
     if (hit && out) {
       const f = hf, b = hb, e1 = [f[b + 3] - f[b], f[b + 4] - f[b + 1], f[b + 5] - f[b + 2]], e2 = [f[b + 6] - f[b], f[b + 7] - f[b + 1], f[b + 8] - f[b + 2]];
-      let n = norm(cross(e1, e2)); if (dot(n, d) > 0) n = mul(n, -1);
+      let n = norm(cross(e1, e2)); out.w = n; if (dot(n, d) > 0) n = mul(n, -1); // w: as wound, so out of the shell
       out.n = n;
     }
     return hit ? best : Infinity;
@@ -2426,9 +2742,25 @@
   }
 
   // ---------------------------------------------------------------- arcs
-  const mirrorArc = (a) => Object.assign({}, a, { yaw: -num(a.yaw), mirrored: true });
-  // An arc mirrors onto itself when its centre is on the centreline (forward, aft, dorsal, ventral).
-  const selfSymmetric = (a) => { const y = ((num(a.yaw) % 360) + 360) % 360; return Math.abs(Math.sin(y * D2R)) < 1e-6; };
+  // An arc's centre through a mirror. Planes upright or level keep the arc's spread exact; any other turns its centre.
+  function aimThrough(M, a) {
+    const yaw = num(a.yaw), pitch = num(a.pitch), flat = [M[0][2], M[1][2], M[2][0], M[2][1]].every((v) => Math.abs(v) < 1e-9);
+    const d = matApply(M, flat ? [Math.cos(yaw * D2R), Math.sin(yaw * D2R), 0] : dirFromYawPitch(yaw, pitch));
+    return { yaw: Math.hypot(d[0], d[1]) < 1e-9 ? yaw : tidy(Math.atan2(d[1], d[0]) * R2D, 6), pitch: flat ? tidy(M[2][2] * pitch, 6) : tidy(Math.asin(clamp(d[2], -1, 1)) * R2D, 6) };
+  }
+  const sameAim = (a, b) => { const y = Math.abs(((num(a.yaw) - num(b.yaw)) % 360 + 540) % 360 - 180); return Math.abs(num(a.pitch) - num(b.pitch)) < 1e-4 && (y < 1e-4 || num(a.h) >= 360); };
+  // The arc as seen through every mirror it follows: [{ T, arc, k }], k the first view with the same centre (a dorsal
+  // arc's image across the centreline is itself, k 0; a port arc's is starboard). pinId: a pin's own planes as well.
+  function arcViews(hull, arc, pinId) {
+    const out = [];
+    for (const T of mirrorsOf(planesFor(hull, arc.id).filter((pl) => !pinId || !pl.skip.includes(pinId)))) {
+      const a = Object.assign({}, arc, out.length ? aimThrough(T.M, arc) : {}), k = out.findIndex((v) => sameAim(v.arc, a));
+      out.push({ T, arc: k >= 0 ? out[k].arc : a, k: k >= 0 ? k : out.length });
+    }
+    return out;
+  }
+  // How many hardpoints an arc asks for, its images' with it: its count for each way it faces.
+  const arcWant = (hull, arc) => Math.max(0, Math.round(num(arc.count, 1))) * arcViews(hull, arc).filter((v, i) => v.k === i).length;
   // Coverage rays across the arc (yaw x pitch grid, weighted by cos pitch so the poles don't count extra).
   function arcRays(a, step) {
     const H = clamp(num(a.h, 90), 0, 360), Vs = clamp(num(a.v, 45), 0, 180);
@@ -2497,6 +2829,81 @@
     return true;
   }
 
+  // The part of a convex polygon on the inner side of a plane { n, d } (dot(n, p) <= d), and the part outside it.
+  function splitPoly(pts, pl, eps = 1e-4) {
+    const ds = pts.map((p) => dot(pl.n, p) - pl.d), inn = [], out = [];
+    if (ds.every((d) => d <= eps)) return { inn: pts, out: [] };
+    if (ds.every((d) => d >= -eps)) return { inn: [], out: pts };
+    pts.forEach((p, i) => {
+      const j = (i + 1) % pts.length, a = ds[i], b = ds[j];
+      if (a <= eps) inn.push(p);
+      if (a >= -eps) out.push(p);
+      if ((a > eps && b < -eps) || (a < -eps && b > eps)) { const q = add(p, mul(sub(pts[j], p), a / (a - b))); inn.push(q); out.push(q); }
+    });
+    return { inn: inn.length > 2 ? inn : [], out: out.length > 2 ? out : [] };
+  }
+  // A box standing on a socket plane: centre o, axes X Y Z, half width r, from z0 to z1 along Z. Its planes face out.
+  function socketBox(o, ax, r, z0, z1) {
+    const pl = (n, d) => ({ n, d: dot(n, o) + d }), neg = (v) => mul(v, -1);
+    const e = [0, 1, 2].map((a) => r * (Math.abs(ax.X[a]) + Math.abs(ax.Y[a]))), A = add(o, mul(ax.Z, z0)), B = add(o, mul(ax.Z, z1));
+    return {
+      planes: [pl(ax.X, r), pl(neg(ax.X), r), pl(ax.Y, r), pl(neg(ax.Y), r), pl(ax.Z, z1), pl(neg(ax.Z), -z0)],
+      mn: [0, 1, 2].map((a) => Math.min(A[a], B[a]) - e[a]), mx: [0, 1, 2].map((a) => Math.max(A[a], B[a]) + e[a]),
+    };
+  }
+  // Its six sides, wound to face out.
+  function socketBoxFaces(o, ax, r, z0, z1) {
+    const c = (a, b, z) => add(o, add(add(mul(ax.X, a * r), mul(ax.Y, b * r)), mul(ax.Z, z)));
+    const V = [c(-1, -1, z0), c(1, -1, z0), c(1, 1, z0), c(-1, 1, z0), c(-1, -1, z1), c(1, -1, z1), c(1, 1, z1), c(-1, 1, z1)];
+    return [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].map((q) => q.map((k) => V[k]));
+  }
+  const clipToBox = (pts, box) => { for (const pl of box.planes) { pts = splitPoly(pts, pl).inn; if (!pts.length) break; } return pts; };
+  const boxesMeet = (a, b) => [0, 1, 2].every((i) => a.mn[i] <= b.mx[i] && a.mx[i] >= b.mn[i]);
+  const ptsBox = (pts) => ({ mn: [0, 1, 2].map((a) => Math.min(...pts.map((p) => p[a]))), mx: [0, 1, 2].map((a) => Math.max(...pts.map((p) => p[a]))) });
+  const trianglesOf = (f) => triangulate(f.poly).map((t) => t.map((k) => f.pts[k]));
+
+  // How sockets sit among all the shells. Parts and bodies overlap, so a face can be covered by another shell, wholly
+  // or partly, and a pocket can run from a part on into the hull under it.
+  function seating(faces, groups, S, unit) {
+    const boxes = faces.map((f) => ptsBox(f.pts)), trisOf = new Map(), open = new Map(), seats = new Map();
+    const tris = (f) => { let l = trisOf.get(f.index); if (!l) trisOf.set(f.index, l = trianglesOf(f)); return l; };
+    // Is the spot on the outside: does a ray out of it first meet a face's front, or nothing?
+    const exposed = (c) => {
+      let v = open.get(c);
+      if (v === undefined) { const out = {}, t = rayHit(groups, add(c.p, mul(c.n, 0.02 * unit)), c.n, Infinity, 1e-3, out); open.set(c, v = !(Number.isFinite(t) && dot(out.w, c.n) > 0)); }
+      return v;
+    };
+    // Nothing stands in the mouth or on its rim.
+    const clear = (c, s) => {
+      const f = faces[c.face], box = socketBox(c.p, { X: f.frame.u, Y: f.frame.v, Z: c.n }, s / 2 + num(S.rim, 0.2) * s, 0.01 * s, Math.max(0.1, num(S.turretHeight, 0.35)) * s);
+      return !faces.some((g, i) => i !== c.face && boxesMeet(boxes[i], box) && tris(g).some((t) => clipToBox(t, box).length));
+    };
+    // Solid all the way down the pocket, through however many shells: going in adds one, coming out takes one away.
+    const solid = (c, s) => {
+      const f = faces[c.face], d = num(S.socketDepth, 0.5) * s * 1.25 + 2 * unit, dn = mul(c.n, -1), r = s * 0.49;
+      for (const a of [0, -r, r]) for (const b of [0, -r, r]) {
+        let o = add(c.p, add(add(mul(f.frame.u, a), mul(f.frame.v, b)), mul(c.n, 0.01 * s))), left = d + 0.01 * s, n = 0, entered = false;
+        for (let guard = 0; guard < 64; guard++) {
+          const out = {}, t = rayHit(groups, o, dn, left, 1e-4, out);
+          if (!(t < left)) break;
+          if (dot(out.w, dn) < 0) { n++; entered = true; } else n--;
+          if (entered && n <= 0) return false;
+          o = add(o, mul(dn, t + 1e-3)); left -= t + 1e-3;
+        }
+        if (n <= 0) return false;
+      }
+      return true;
+    };
+    // "flush", "platform", or null where another shell covers the spot.
+    const seat = (c, s) => {
+      let by = seats.get(s); if (!by) seats.set(s, by = new Map());
+      let m = by.get(c);
+      if (m === undefined) by.set(c, m = !exposed(c) ? null : flushFits(faces[c.face], c.q, s, S) && clear(c, s) && solid(c, s) ? "flush" : "platform");
+      return m;
+    };
+    return { seat, exposed };
+  }
+
   // ---------------------------------------------------------------- the solver
   // Places every arc's hardpoints: pins first, then arcs by priority (then size), each hardpoint at the candidate
   // that sees the most of its arc, within the constraints (spacing, engine keep-out, socket depth). A spot with no
@@ -2507,18 +2914,11 @@
     const cands = candidates(faces, S);
     const engs = engineBoxes(hull);
     const placed = [], problems = [];
-    // An asymmetric hull has no mirror image to pair hardpoints across: each is placed on its own.
-    const symmetricHull = hull.symmetric !== false;
     const obstacles = { spheres: [], groups: [] };
     const bb = groups.reduce((b, g) => [Math.min(b[0], ...g.mn), Math.max(b[1], ...g.mx)], [Infinity, -Infinity]);
     const reach = Math.max(1000, (bb[1] - bb[0]) * 3);
 
-    const frameAt = (c, s) => {
-      const f = faces[c.face];
-      const up = c.n;
-      const flush = flushFits(f, c.q, s, S);
-      return { up, flush };
-    };
+    const { seat, exposed } = seating(faces, groups, S, unitOf(hull));
     // A hardpoint's socket axes: Z out of the surface, X toward the arc's centre in the socket plane.
     const socketAxes = (up, arc) => {
       let x = sub(arcCentre(arc), mul(up, dot(arcCentre(arc), up)));
@@ -2528,17 +2928,20 @@
       return { X: x, Y: cross(up, x), Z: up };
     };
     // Static coverage: the fraction of the arc's rays (weighted) the hull and parts don't block, per ray.
-    const staticCache = new Map();
-    const staticRays = (c, arc, s, mode) => {
-      const key = c.face + ":" + c.p.join(",") + ":" + arc.yaw + ":" + arc.pitch + ":" + arc.h + ":" + arc.v + ":" + s + ":" + mode;
-      if (staticCache.has(key)) return staticCache.get(key);
-      const lift = mode === "platform" ? platformLift(s) : 0;
-      const o = add(c.p, mul(c.n, lift + num(S.turretHeight, 0.35) * s));
-      const rays = arcRays(arc, Math.max(3, num(S.rayStep, 15)));
-      const free = rays.map((r) => (dot(r.d, c.n) < -0.999 ? false : !Number.isFinite(rayHit(groups, o, r.d, reach))));
-      const v = { o, rays, free };
-      staticCache.set(key, v);
-      return v;
+    // max: the most a hardpoint there can see, before turrets and platforms get in the way. Rays are cast only until that
+    // is clearly no more than "than" (then null); a later call carries on from there.
+    const staticCache = new Map(); // what's asked -> { rays, by: candidate -> answer so far }
+    const staticRays = (c, arc, s, mode, than = -Infinity) => {
+      const key = arc.yaw + ":" + arc.pitch + ":" + arc.h + ":" + arc.v + ":" + s + ":" + mode;
+      let kept = staticCache.get(key); if (!kept) staticCache.set(key, kept = { rays: arcRays(arc, Math.max(3, num(S.rayStep, 15))), by: new Map() });
+      const rays = kept.rays; let v = kept.by.get(c);
+      if (!v) kept.by.set(c, v = { o: add(c.p, mul(c.n, (mode === "platform" ? platformLift(s) : 0) + num(S.turretHeight, 0.35) * s)), rays, free: [], max: 1 });
+      while (v.free.length < rays.length) {
+        if (v.max < than - 1e-9) return null;
+        const r = rays[v.free.length], free = dot(r.d, c.n) < -0.999 ? false : !rayBlocked(groups, v.o, r.d, reach);
+        v.free.push(free); if (!free) v.max -= r.w;
+      }
+      return v.max < than - 1e-9 ? null : v;
     };
     const platformLift = (s) => num(S.rim, 0.2) * s + 0.25 * s;
     const coverage = (sr) => {
@@ -2546,37 +2949,34 @@
       sr.rays.forEach((r, i) => {
         if (!sr.free[i]) return;
         if (S.blockByHardpoints && obstacles.spheres.some((sp) => raySphere(sr.o, r.d, sp.c, sp.r))) return;
-        if (obstacles.groups.length && Number.isFinite(rayHit(obstacles.groups, sr.o, r.d, reach))) return;
+        if (obstacles.groups.length && rayBlocked(obstacles.groups, sr.o, r.d, reach)) return;
         c += r.w;
       });
       return c;
-    };
-    const depthOk = (c, s) => {
-      const d = num(S.socketDepth, 0.5) * s;
-      const t = rayHit(groups, add(c.p, mul(c.n, -0.01)), mul(c.n, -1), d * 1.25 + 2 * unitOf(hull), 0.001);
-      return !Number.isFinite(t);
     };
     const spacingOk = (p, s) => placed.every((h) => {
       const k = Math.SQRT2 * (1 + 2 * num(S.rim, 0.2));
       return len(sub(p, h.pos)) >= (k * (s + h.side)) / 2 + num(S.spacing, 20);
     });
     const allowed = (c, s) => !engs.some((e) => inBox(c.p, e, s / 2)) && spacingOk(c.p, s);
-    // The best spot for one hardpoint, or null.
-    const evaluate = (c, arc, s) => {
+    // A hardpoint at c, or null: it can't go there, or can't beat the score "than" (if given).
+    const evaluate = (c, arc, s, than = -Infinity) => {
       if (dot(c.n, arcCentre(arc)) < Math.cos(num(S.maxTilt, 70) * D2R)) return null;
       if (!allowed(c, s)) return null;
-      const fr = frameAt(c, s);
-      let mode = fr.flush && depthOk(c, s) ? "flush" : "platform";
-      const sr = staticRays(c, arc, s, mode);
+      const mode = seat(c, s); if (!mode) return null;
+      const less = mode === "platform" ? num(S.platformPenalty, 0.08) : 0;
+      const sr = staticRays(c, arc, s, mode, than + less);
+      if (!sr) return null;
       const cov = coverage(sr);
-      return { c, mode, cov, score: cov - (mode === "platform" ? num(S.platformPenalty, 0.08) : 0), o: sr.o };
+      return { c, mode, cov, score: cov - less, o: sr.o };
     };
-    const commit = (best, arc, s, pinned) => {
+    const commit = (best, view, s, pinned) => {
+      const arc = view.arc;
       const { c, mode } = best;
       const ax = socketAxes(c.n, arc);
       const lift = mode === "platform" ? platformLift(s) : 0;
       const pos = add(c.p, mul(c.n, lift));
-      const h = { arcId: arc.id, arc: arc.name, mirrored: !!arc.mirrored, size: arc.size, type: arc.type, side: s, mode, face: c.face, q: c.q, base: c.p, pos, n: c.n, axes: ax, coverage: best.cov, pinned: !!pinned, turret: best.o };
+      const h = { arcId: arc.id, arc: arc.name, mirrored: view.k !== 0, image: view.k, flips: view.T.M, aim: { yaw: num(arc.yaw), pitch: num(arc.pitch) }, size: arc.size, type: arc.type, side: s, mode, face: c.face, q: c.q, base: c.p, pos, n: c.n, axes: ax, coverage: best.cov, pinned: !!pinned, turret: best.o };
       if (mode === "platform") {
         h.platform = platformShell(c.p, ax, s, S);
         obstacles.groups.push(toGroup(h.platform.flatMap((f) => triangulate(f.pts.map((p) => to2(frameOf(norm(newell(f.pts))), centroid(f.pts), p))).map((t) => t.map((k) => f.pts[k])))));
@@ -2585,100 +2985,110 @@
       placed.push(h);
       return h;
     };
-    // Mirror twins: the candidate grid is symmetric (a mirrored face's frame mirrors too), so look them up by position.
+    // The nearest face to p (within tol cm of its plane, over the face itself), facing within 60 degrees of n if given.
+    const snapFace = (p, tol, n) => {
+      let bestC = null, bd = Infinity;
+      for (const f of faces) {
+        if (n && dot(f.n, n) < 0.5) continue;
+        const dist = dot(sub(p, f.c), f.n); if (Math.abs(dist) >= bd) continue;
+        const proj = sub(p, mul(f.n, dist)), q = to2(f.frame, f.c, proj);
+        if (!pointInPoly(q, f.poly)) continue;
+        const c = { face: f.index, p: proj, q, n: f.n };
+        if (exposed(c)) { bd = Math.abs(dist); bestC = c; } // not one under another shell
+      }
+      return bestC && bd <= tol ? bestC : null;
+    };
+    const snapTol = 200 * unitOf(hull);
+    // Twins: about the centreline the candidate grid is symmetric (a mirrored face's frame mirrors too), so look them up
+    // by position. Other planes needn't have the hull the same on both sides: there, the face nearest the image.
     const keyOf = (p) => Math.round(p[0]) + "," + Math.round(p[1]) + "," + Math.round(p[2]);
     const byPos = new Map();
     for (const k of cands) byPos.set(keyOf(k.p), k);
-    const twinOf = (c) => {
-      const mp = mirrorY(c.p), hit = byPos.get(keyOf(mp));
+    const twinOf = (c, T) => {
+      const mp = through(T, c.p), hit = byPos.get(keyOf(mp));
       if (hit && len(sub(hit.p, mp)) < 1) return hit;
       let best = null, bd = 1;
       for (const k of cands) { const d = len(sub(k.p, mp)); if (d < bd) { bd = d; best = k; } }
-      return best;
+      return best || (centreOnly(T) ? null : snapFace(mp, snapTol, matApply(T.M, c.n)));
     };
+    // The views a hardpoint at p has twins in: not those that land back on it, or on one another.
+    const imagesAt = (p, views) => { const at = [p], out = []; for (const v of views.slice(1)) { const q = through(v.T, p); if (at.some((r) => len(sub(r, q)) < 1)) continue; at.push(q); out.push(v); } return { at, out }; };
+    const rims = (s) => Math.SQRT2 * (1 + 2 * num(S.rim, 0.2)) * s + num(S.spacing, 20);
 
     const arcs = hull.arcs.filter((a) => a.enabled !== false && num(a.count, 0) > 0);
     const counts = new Map(arcs.map((a) => [a.id, 0]));
-    const twinCounts = new Map(arcs.map((a) => [a.id, 0]));
     const want = (a) => Math.max(0, Math.round(num(a.count, 1)));
 
-    // Pins: a spot the designer clicked, snapped onto the nearest face.
+    // Pins: the spots the designer clicked, snapped onto the nearest face; then their twins (not where a pin is already).
+    const pinned = [];
     for (const pin of hull.pins || []) {
       const arc = arcs.find((a) => a.id === pin.arcId);
       if (!arc) continue;
       const s = sideOf(S, arc.size);
       const p = [num(pin.Location?.X), num(pin.Location?.Y), num(pin.Location?.Z)];
-      let bestC = null, bd = Infinity;
-      for (const f of faces) {
-        const dist = dot(sub(p, f.c), f.n);
-        const proj = sub(p, mul(f.n, dist));
-        const q = to2(f.frame, f.c, proj);
-        if (!pointInPoly(q, f.poly)) continue;
-        if (Math.abs(dist) < bd) { bd = Math.abs(dist); bestC = { face: f.index, p: proj, q, n: f.n }; }
+      const views = arcViews(hull, arc, pin.id), put = (c, v) => {
+        const mode = seat(c, s) || "platform", sr = staticRays(c, v.arc, s, mode);
+        commit({ c, mode, cov: coverage(sr), o: sr.o }, v, s, true);
+        if (v.k === 0) counts.set(arc.id, counts.get(arc.id) + 1);
+      };
+      const at = snapFace(p, snapTol);
+      if (!at) { problems.push({ arcId: arc.id, msg: `${arc.name}: a pinned hardpoint is off the hull.` }); continue; }
+      put(at, views[0]); pinned.push({ arc, s, at, views, put });
+    }
+    for (const { arc, s, at, views, put } of pinned) {
+      for (const v of imagesAt(at.p, views).out) {
+        if (v.k === 0 && counts.get(arc.id) >= want(arc)) continue; // the count has no room for it
+        const c = snapFace(through(v.T, at.p), snapTol, matApply(v.T.M, at.n));
+        if (c && placed.every((h) => len(sub(c.p, h.pos)) >= (rims(s) + rims(h.side)) / 2)) put(c, v);
       }
-      if (!bestC || bd > 200 * unitOf(hull)) { problems.push({ arcId: arc.id, msg: `${arc.name}: a pinned hardpoint is off the hull.` }); continue; }
-      const fr = frameAt(bestC, s);
-      const mode = fr.flush && depthOk(bestC, s) ? "flush" : "platform";
-      const sr = staticRays(bestC, arc, s, mode);
-      commit({ c: bestC, mode, cov: coverage(sr), o: sr.o }, arc, s, true);
-      counts.set(arc.id, counts.get(arc.id) + 1);
     }
 
     const order = arcs.slice().sort((a, b) => num(b.priority) - num(a.priority) || SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
     for (const arc of order) {
       const s = sideOf(S, arc.size);
-      const self = selfSymmetric(arc);
+      const views = arcViews(hull, arc);
       while (counts.get(arc.id) < want(arc)) {
         const left = want(arc) - counts.get(arc.id);
-        let best = null, bestTwin = null;
+        let best = null, bestTwins = [];
         for (const c of cands) {
-          // Symmetry: a hardpoint on the centreline is its own mirror; one off it comes with its twin (for an arc
-          // on the centreline the twin counts toward the arc, so it needs two left to place).
-          const onCL = Math.abs(c.p[1]) < 0.5;
-          const pair = arc.mirror && !onCL && symmetricHull;
-          if (pair && self && left < 2) continue;
-          if (pair && Math.abs(c.p[1]) < s / 2) continue;
-          const e = evaluate(c, arc, s);
+          // Symmetry: a hardpoint on a plane is its own mirror; one off it comes with its twins (one on the same arc,
+          // for an arc centred on the plane, counts toward it, so there must be room for them all).
+          const { at, out } = imagesAt(c.p, views);
+          if (out.length && (1 + out.filter((v) => v.k === 0).length > left || at.some((p, i) => at.some((q, j) => j < i && len(sub(p, q)) < s)))) continue;
+          const e = evaluate(c, arc, s, best ? best.score : -Infinity);
           if (!e) continue;
           if (best && e.score <= best.score + 1e-9) continue;
-          let tw = null;
-          if (pair) {
-            const tc = twinOf(c);
-            if (!tc) continue;
-            const ta = self ? arc : mirrorArc(arc);
-            // the twin must keep its distance from the first, too
-            if (len(sub(tc.p, c.p)) < Math.SQRT2 * (1 + 2 * num(S.rim, 0.2)) * s + num(S.spacing, 20)) continue;
-            tw = evaluate(tc, ta, s);
-            if (!tw) continue;
-            e.score = (e.score + tw.score) / 2;
+          const twins = [];
+          for (const v of out) {
+            // each twin must keep its distance from the others, too
+            const tc = twinOf(c, v.T); if (!tc || [c, ...twins.map((x) => x.e.c)].some((q) => len(sub(tc.p, q.p)) < rims(s))) break;
+            const tw = evaluate(tc, v.arc, s); if (!tw) break;
+            twins.push({ e: tw, v });
+          }
+          if (twins.length < out.length) continue;
+          if (twins.length) {
+            e.score = twins.reduce((n, x) => n + x.e.score, e.score) / (1 + twins.length);
             if (best && e.score <= best.score + 1e-9) continue;
           }
-          best = e; bestTwin = tw;
+          best = e; bestTwins = twins;
         }
         if (!best || best.cov < num(S.minCoverage, 0.25)) {
           problems.push({ arcId: arc.id, msg: `${arc.name}: placed ${counts.get(arc.id)} of ${want(arc)}${best ? ` (the best spot left sees ${Math.round(best.cov * 100)}% of the arc)` : " (no spot faces the arc)"}.` });
           break;
         }
-        commit(best, arc, s);
-        counts.set(arc.id, counts.get(arc.id) + 1);
-        if (bestTwin) {
-          const ta = self ? arc : mirrorArc(arc);
-          commit(bestTwin, ta, s);
-          if (self) counts.set(arc.id, counts.get(arc.id) + 1); else twinCounts.set(arc.id, twinCounts.get(arc.id) + 1);
-        }
+        for (const { e, v } of [{ e: best, v: views[0] }, ...bestTwins]) { commit(e, v, s); if (v.k === 0) counts.set(arc.id, counts.get(arc.id) + 1); }
       }
     }
     nameHardpoints(hull, placed);
     return { hardpoints: placed, problems, faces, cands };
   }
   // Socket names: <Arc>_<Type><NN>, the type in the name like the game's sockets ("LMountMissile01"); a sided arc's
-  // mirror twin gets the other side's name (Port -> Starboard).
+  // mirror twin gets the other side's name (Port -> Starboard), or _Mirror (_Mirror2 ...) where there's none.
   function nameHardpoints(hull, hps) {
-    const seen = new Map();
-    const swapSide = (n) => n.replace(/Port|Starboard|Left|Right/g, (m) => ({ Port: "Starboard", Starboard: "Port", Left: "Right", Right: "Left" })[m]);
+    const seen = new Map(), plain = new Map(); // plain: an arc's images without a name of their own, in order
     for (const h of hps) {
       let base = safeName(h.arc);
-      if (h.mirrored) { const sw = swapSide(base); base = sw !== base ? sw : base + "_Mirror"; }
+      if (h.mirrored) { const sw = swapSides(base, h.flips); if (sw !== base) base = sw; else { const l = plain.get(h.arcId) || plain.set(h.arcId, []).get(h.arcId); if (!l.includes(h.image)) l.push(h.image); const i = l.indexOf(h.image); base += "_Mirror" + (i ? i + 1 : ""); } }
       base += "_" + typeShort(h.type);
       const k = (seen.get(base) || 0) + 1; seen.set(base, k);
       h.name = base + String(k).padStart(2, "0");
@@ -2699,13 +3109,14 @@
     const bb = groups.reduce((b, g) => [Math.min(b[0], ...g.mn), Math.max(b[1], ...g.mx)], [Infinity, -Infinity]);
     const reach = Math.max(1000, (bb[1] - bb[0]) * 3);
     const rays = arcRays(arc, Math.max(3, num(S.rayStep, 15)) * 1.5);
-    const cosT = Math.cos(num(S.maxTilt, 70) * D2R), ctr = arcCentre(arc);
+    const cosT = Math.cos(num(S.maxTilt, 70) * D2R), ctr = arcCentre(arc), { seat } = seating(faces, groups, S, unitOf(hull));
     return cands.map((c) => {
       if (dot(c.n, ctr) < cosT || engs.some((e) => inBox(c.p, e, s / 2))) return { p: c.p, n: c.n, face: c.face, v: -1 };
-      const flush = flushFits(faces[c.face], c.q, s, S);
+      const mode = seat(c, s), flush = mode === "flush";
+      if (!mode) return { p: c.p, n: c.n, face: c.face, v: -1 };
       const o = add(c.p, mul(c.n, (flush ? 0 : num(S.rim, 0.2) * s + 0.25 * s) + num(S.turretHeight, 0.35) * s));
       let v = 0;
-      for (const r of rays) if (!Number.isFinite(rayHit(groups, o, r.d, reach))) v += r.w;
+      for (const r of rays) if (!rayBlocked(groups, o, r.d, reach)) v += r.w;
       return { p: c.p, n: c.n, face: c.face, v, flush };
     });
   }
@@ -2734,8 +3145,37 @@
       for (const t of triangulate(outer, hs)) push(all[t[0]], all[t[1]], all[t[2]], fr.n, kind, face);
     };
     const socketSquare = (h) => { const r = h.side / 2; return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => add(h.pos, add(mul(h.axes.X, a * r), mul(h.axes.Y, b * r)))); };
+    const depthOf = (h) => Math.min(num(S.socketDepth, 0.5) * h.side, h.mode === "platform" ? 0.25 * h.side + num(S.rim, 0.2) * h.side + 0.5 * h.side : Infinity);
+    // Every other shell a pocket passes through is opened too, or its skin would show inside the socket.
+    const pockets = hardpoints.map((h) => ({ h, shell: h.mode === "flush" && faces[h.face] ? shellOf(faces[h.face]) : null, box: socketBox(h.pos, h.axes, h.side / 2, -depthOf(h), 0.01 * h.side) }));
+    const polyArea = (q) => len(newell(q)) / 2;
+    // A pocket deeper than the part it's in comes out of that part's underside: such a part is cut like the rest.
+    for (const pk of pockets) if (pk.shell !== null) pk.out = faces.some((f) => f.index !== pk.h.face && shellOf(f) === pk.shell && boxesMeet(ptsBox(f.pts), pk.box) && trianglesOf(f).some((t) => { const q = clipToBox(t, pk.box); return q.length && polyArea(q) > 1e-3; }));
+    const shells = new Map(); // shell -> its triangles, and the pockets that cut it with its surface inside each
+    // Take pockets out of a shell: its surface inside each goes, and the pocket's sides where they run through the
+    // shell close it again. The cracks along the cuts are then closed, so the shell stays a solid.
+    const openShell = (sh) => {
+      // (a hair's tolerance: a shell may have slivers of its own, which must stay)
+      for (const [pk, inn] of sh.cuts) {
+        const out = [], put = (q, like, kind, face) => { for (let i = 2; i < q.length; i++) out.push({ a: q[0], b: q[i - 1], c: q[i], n: like, kind, face }); };
+        for (const t of sh.tris) {
+          const inside = clipToBox([t.a, t.b, t.c], pk.box);
+          if (!inside.length || polyArea(inside) <= 1e-3) { out.push(t); continue; }
+          let rest = [t.a, t.b, t.c];
+          for (const pl of pk.box.planes) { const s = splitPoly(rest, pl); if (s.out.length) put(s.out, t.n, t.kind, t.face); rest = s.inn; if (!rest.length) break; }
+        }
+        // the shell's surface within the pocket is enough to tell which of the pocket's sides are inside the shell
+        const solid = csgNode(inn.map(csgPoly).filter((q) => Number.isFinite(q.w)));
+        csgInvert(solid);
+        const sides = socketBoxFaces(pk.h.pos, pk.h.axes, pk.h.side / 2, -depthOf(pk.h), 0.01 * pk.h.side).map((q) => csgPoly(q));
+        for (const q of csgClipPolys(solid, sides)) put(q.v.slice().reverse(), mul(q.n, -1), "socket", -1);
+        sh.tris = out;
+      }
+      const s = sandTris(sh.tris.map((t) => [t.a, t.b, t.c]), 0.005), at = (i) => [s.P[i * 3], s.P[i * 3 + 1], s.P[i * 3 + 2]];
+      sh.tris = s.from.map((src, i) => Object.assign({}, sh.tris[src], { a: at(s.F[i * 3]), b: at(s.F[i * 3 + 1]), c: at(s.F[i * 3 + 2]) }));
+    };
     const cut = (h, sq) => {
-      const d = Math.min(num(S.socketDepth, 0.5) * h.side, h.mode === "platform" ? 0.25 * h.side + num(S.rim, 0.2) * h.side + 0.5 * h.side : Infinity);
+      const d = depthOf(h);
       const down = sq.map((p) => sub(p, mul(h.axes.Z, d)));
       // walls face the socket's axis (seen from the opening)
       for (let i = 0; i < 4; i++) {
@@ -2745,8 +3185,9 @@
       }
       push(down[0], down[1], down[2], h.axes.Z, "socket", -1); push(down[0], down[2], down[3], h.axes.Z, "socket", -1);
     };
+    const through = new Set(pockets.filter((pk) => pk.out).map((pk) => pk.h));
     for (const h of hardpoints) {
-      if (h.mode !== "flush") continue;
+      if (h.mode !== "flush" || through.has(h)) continue;
       if (!holes.has(h.face)) holes.set(h.face, []);
       holes.get(h.face).push(h);
     }
@@ -2755,7 +3196,22 @@
         // the hole lies on the face's own plane
         return socketSquare(h).map((p) => sub(p, mul(f.n, dot(sub(p, f.c), f.n))));
       });
+      const from = tris.length;
       polyTris(f.pts, f.frame, f.c, hs, f.src, f.index);
+      const fb = ptsBox(f.pts), k = shellOf(f);
+      if (!shells.has(k)) shells.set(k, { tris: [], cuts: new Map(), holes: 0 });
+      const sh = shells.get(k), mine = tris.splice(from);
+      for (const pk of pockets) {
+        if ((pk.shell === k && !pk.out) || !boxesMeet(fb, pk.box)) continue;
+        const inn = mine.map((t) => clipToBox([t.a, t.b, t.c], pk.box)).filter((q) => q.length && polyArea(q) > 1e-3);
+        if (inn.length) sh.cuts.set(pk, (sh.cuts.get(pk) || []).concat(inn));
+      }
+      sh.holes = Math.max(sh.holes, hs.length);
+      for (const t of mine) sh.tris.push(t);
+    }
+    for (const sh of shells.values()) {
+      if (sh.cuts.size || sh.holes) openShell(sh);
+      for (const t of sh.tris) tris.push(t);
     }
     for (const h of hardpoints) {
       if (h.mode === "platform") {
@@ -2764,17 +3220,29 @@
           polyTris(pf.pts, fr, c, pf.top ? [socketSquare(h)] : [], "platform", -1);
         }
       }
-      cut(h, socketSquare(h));
+      if (!through.has(h)) cut(h, socketSquare(h));
     }
     // Every triangle's winding matches its normal.
     for (const t of tris) { const nn = cross(sub(t.b, t.a), sub(t.c, t.a)); if (dot(nn, t.n) < 0) { const x = t.b; t.b = t.c; t.c = x; } }
     return tris;
   }
 
+  function holdHardpoints(b, faces) {
+    const now = new Map(faces.map((f) => [f.key + "|" + (f.part || f.body || ""), f])), out = [];
+    for (const h of b.hardpoints) {
+      const was = b.faces[h.face], f = was && now.get(was.key + "|" + (was.part || was.body || ""));
+      if (f && f.pts.length === was.pts.length && f.pts.every((p, i) => len(sub(p, was.pts[i])) < 0.01)) out.push(f.index === h.face ? h : Object.assign({}, h, { face: f.index }));
+    }
+    return { hardpoints: out, problems: b.problems };
+  }
+  // Which shell a face belongs to: the main hull, a body (or its image), one copy of a part.
+  const shellOf = (f) => (f.src === "hull" ? "hull" : f.src === "body" ? f.key.split(":")[0] + (f.mirrored ? "m" + f.image : "") : f.key.replace(/:[^:]*$/, ""));
   // Everything for one hull: faces, hardpoints, triangles, the sockets for the game.
-  function build(hull, S) {
+  // held (a build of it just before): while something is dragged, hardpoints stay where they were rather than being
+  // placed again; those whose face has moved are left out until the real build.
+  function build(hull, S, held) {
     const faces = buildFaces(hull);
-    const r = solve(hull, S, faces);
+    const r = held ? holdHardpoints(held, faces) : solve(hull, S, faces);
     const tris = buildMesh(hull, S, faces, r.hardpoints);
     const engines = engineSockets(hull);
     const eng = engines[0] || null;
@@ -2782,7 +3250,7 @@
     const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
     for (const t of tris) for (const p of [t.a, t.b, t.c]) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], p[a]); mx[a] = Math.max(mx[a], p[a]); }
     const bounds = tris.length ? { min: mn, max: mx } : { min: [0, 0, 0], max: [0, 0, 0] };
-    const shells = new Set(faces.map((f) => (f.src === "hull" ? "hull" : f.src === "body" ? f.key.split(":")[0] + (f.mirrored ? "m" : "") : f.key.replace(/:[^:]*$/, "")))).size;
+    const shells = new Set(faces.map(shellOf)).size;
     return { faces, hardpoints: r.hardpoints, problems: r.problems, tris, sockets, engine: eng, engines, engineBox: engineBox(hull), engineBoxes: engineBoxes(hull), bounds, shells, budget: triBudget(hull, S) };
   }
 
@@ -2810,7 +3278,7 @@
   }
   function arcInfo(hull, h) {
     const a = hull.arcs.find((x) => x.id === h.arcId) || {};
-    return { yaw: h.mirrored ? -num(a.yaw) : num(a.yaw), pitch: num(a.pitch), h: num(a.h), v: num(a.v) };
+    return { yaw: h.aim.yaw, pitch: h.aim.pitch, h: num(a.h), v: num(a.v) };
   }
 
   // ---------------------------------------------------------------- GLB
@@ -2983,7 +3451,7 @@
     FORMAT, VERSION, SIZES, SIZE_SHORT, TYPES, DIRECTIONS, Axes, quatFromMatrix,
     add, sub, mul, dot, cross, len, norm, newell, triangulate, pointInPoly, area2, dirFromYawPitch, tidy, clone, num,
     TEMPLATE_LENGTH, FULL_SCALE, MIN_SHIP, templateScale, unitOf, scalePart, scaleBody, scaleEngine, scalePiece, scaleHull, scaleSettings, fullScaleHull, fullScaleProject,
-    defaultSettings, newProject, newHull, newStation, newPart, newArc, newId, load, save, duplicateHull, uniqueName, sideOf,
+    defaultSettings, newProject, newHull, newStation, newPart, newArc, newPin, newId, load, save, duplicateHull, uniqueName, sideOf,
     halfProfile, portHalf, ring, profileCoords, loftFaces, loftStations, partFaces, partLocal, bodyFaces, buildFaces, engineBox, engineBoxes, engineSocket, engineSockets, makeScene, rayHit, inside,
     CLASSES, TRI_BUDGET, LAYERS, PART_KINDS, STYLE_NEUTRAL, STYLE_RANGE, newBody, newEngine, upgradeHull, styleOf, effectiveStations, styleScalePoint, keelShift,
     spinePitches, bakeStyle, variations, generateHull, ARCHETYPES, CLASS_GEN, morphProfiles, takeSnapshot, restoreSnapshot, stationRings, surfaceAt, arrayCopies, crossings,
@@ -2991,7 +3459,9 @@
     surfaceCtx, castAt, seatAt, conformFaces, shellFaces, BOXY, tidyParts, csgUnion, sandTris, unstylePoint,
     readModel, modelToGame, meshFromTris, importModel, meshOf, meshLocal, baseOf, baseFaces, baseLocalFaces, meshesUsed, pruneMeshes, newMeshPart, sliceFaces, MODEL_FORWARD, itemsOf, withMates, moveItem, pivotOf, turnItem, stretchItem, duplicateItems, removeItems, bundlePiece, onCentreline, placePiece, pieceFrom, starterPieces, triBudget,
     matMul, matT, matCols, rotatorOf, matApply,
-    arcRays, arcCentre, selfSymmetric, candidates, flushFits, solve, heat, buildMesh, build, platformShell,
+    HULL_ID, MAX_PLANES, PLANE_PRESETS, newPlane, newSymmetry, symmetryOf, planeNormal, planeDist, activePlanes, planesFor, isCentre, hullFree, mirrorsOf, hasTwin, setFollow, isOut, inheritPlanes,
+    leaveSingle, settlePairs, pairUp, pruneSkips, straddling, bakeArray, makeReal, flipItems, ontoPlane, adoptMirrors, adoptPiece, oldMirror,
+    arcRays, arcCentre, arcViews, arcWant, candidates, flushFits, solve, heat, buildMesh, build, platformShell,
     gameHardpoints, sidecar, shipData, boundsOf, toGLB, readGLB, fromGLB, validate, safeName,
   };
   root.Geom = Geom;
